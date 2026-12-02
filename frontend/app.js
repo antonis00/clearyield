@@ -20,6 +20,7 @@ async function api(path, opts = {}) {
   if (o.body && typeof o.body !== "string") { o.body = JSON.stringify(o.body); o.headers = { "Content-Type": "application/json" }; }
   const r = await fetch(path, o);
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && j.signIn) location.href = "/login"; // the session ended
   if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : r.status === 422 ? "Please check the values you entered." : `Request failed (${r.status})`);
   return j;
 }

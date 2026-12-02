@@ -6093,6 +6093,72 @@ def test_orders_respect_the_cap_and_the_fees():
     _reset()
 
 
+def test_password_and_private_address():
+    """The private address answers only with a password, which then guards everything on every address."""
+    from backend import auth
+    host, proxy = "home.example.ts.net", {"host": "home.example.ts.net:8443", "x-forwarded-for": "100.64.0.9"}
+    auth.path().unlink(missing_ok=True)
+    auth._fails.update(count=0, until=0.0)
+    try:
+        c = TestClient(app, follow_redirects=False)
+        assert c.get("/api/meta", headers=proxy).status_code == 400, "not set: no other address"
+        os.environ["CLEARYIELD_HOST"] = host
+        assert c.get("/api/meta", headers=proxy).status_code == 403, "no password: refused"
+        assert c.get("/api/meta", headers={"host": "localhost", "x-forwarded-for": "1.2.3.4"}).status_code == 403
+        assert c.get("/api/meta").status_code == 200, "this computer still works"
+        assert c.get("/api/meta", headers={"host": "evil.example"}).status_code == 400
+        try:
+            auth.set_password("short")
+            raise AssertionError("a short password was taken")
+        except ValueError:
+            pass
+        auth.set_password("a long enough one & more")
+        assert "long enough" not in auth.path().read_text()
+        for h in (proxy, {}, {"host": "localhost"}):
+            assert c.get("/api/meta", headers=h).status_code == 401
+            assert c.get("/api/backup", headers=h).status_code == 401
+            r = c.get("/", headers=h)
+            assert r.status_code == 303 and r.headers["location"] == "/login"
+        assert c.get("/login", headers=proxy).status_code == 200
+        assert c.get("/static/app.js", headers=proxy).status_code == 200
+        assert c.post("/api/stop", headers=proxy).status_code == 401, "only this computer may stop it"
+        assert c.post("/api/stop", headers={"host": "localhost", "x-forwarded-for": "1.2.3.4"}).status_code == 401
+        assert c.post("/login", data={"password": "wrong"}, headers=proxy).status_code == 401
+        right = {"password": "a long enough one & more"}
+        # What a browser sends from our own form (no-referrer makes its Origin "null"), and from another site's
+        assert c.post("/login", data=right, headers={**proxy, "origin": "null", "sec-fetch-site": "same-origin"}).status_code == 303
+        c.cookies.clear()
+        assert c.post("/login", data=right, headers={**proxy, "origin": "null", "sec-fetch-site": "cross-site"}).status_code == 403
+        assert c.post("/login", data=right, headers={**proxy, "origin": "null"}).status_code == 403
+        assert c.post("/login", data=right, headers={**proxy, "origin": "https://evil.example"}).status_code == 403
+        r = c.post("/login", data=right, headers={**proxy, "origin": f"https://{host}:8443"})
+        set_ = r.headers["set-cookie"].lower()
+        assert r.status_code == 303 and all(x in set_ for x in ("httponly", "samesite=strict", "secure")), set_
+        token = r.headers["set-cookie"].split("=", 1)[1].split(";")[0]
+        good = {**proxy, "cookie": f"{auth.COOKIE}={token}"}
+        c.cookies.clear()
+        assert c.get("/api/meta", headers=good).status_code == 200 and c.get("/", headers=good).status_code == 200
+        exp, sig = token.split(".")
+        for bad in (f"{int(exp) + 1}.{sig}", f"{exp}.", "", "x.y", f"1.{auth._sign(1, auth._load()['secret'])}"):
+            assert not auth.valid(bad), bad
+        auth.set_password("another long password")
+        assert c.get("/api/meta", headers=good).status_code == 401, "a new password signs every device out"
+        for _ in range(auth.MAX_FAILS):
+            r = c.post("/login", data={"password": "wrong"}, headers=proxy)
+        assert r.status_code == 429 and not auth.check("another long password"), "a wait after many wrong tries"
+        auth._fails.update(count=0, until=0.0)
+        assert auth.check("another long password")
+        auth.path().write_text("damaged")
+        try:
+            assert c.get("/api/meta", headers=good).status_code >= 400
+        except ValueError:
+            pass  # a damaged file stops the request; it never opens the app
+    finally:
+        os.environ.pop("CLEARYIELD_HOST", None)
+        auth.path().unlink(missing_ok=True)
+        auth._fails.update(count=0, until=0.0)
+
+
 if __name__ == "__main__":
     import logging
     import time

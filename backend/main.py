@@ -8,7 +8,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -91,11 +91,11 @@ _trust_windows_certificates()
 import httpx  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-from fastapi import BackgroundTasks, Body, FastAPI, HTTPException  # noqa: E402
-from fastapi.responses import FileResponse, JSONResponse, Response  # noqa: E402
+from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Request  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
-from . import agent, ai, backtest, cash, data, db, firstrun, insights, ledger, logos, mailer, orders, plan, portfolio, scorecheck, simulate, startup, stress, tax, taxlaw, taxreport  # noqa: E402
+from . import agent, ai, auth, backtest, cash, data, db, firstrun, insights, ledger, logos, mailer, orders, plan, portfolio, scorecheck, simulate, startup, stress, tax, taxlaw, taxreport  # noqa: E402
 from . import indicators as ind  # noqa: E402
 from .universe import COUNTRY_GROUPS, MACRO, REGIONS, UNIVERSE, countries_in, search as uni_search, tickers_for  # noqa: E402
 
@@ -211,14 +211,34 @@ LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"} | ({"testserver"} if os.enviro
 
 @app.middleware("http")
 async def only_local_addresses(request, call_next):
-    """The app has no login and only listens locally. Refusing other Host headers stops a website from
-    pointing its own domain name at this machine to read and change your data through your browser."""
+    """The app only listens locally. Refusing other Host headers stops a website from pointing its own domain name at
+    this machine to read and change your data through your browser. CLEARYIELD_HOST adds the one private address a
+    proxy on this computer (Tailscale Serve) passes on, and only once a password is set (auth.py); with a password,
+    everything but the sign-in page needs it, on this computer too."""
     host = request.headers.get("host", "")
-    if (host if host.endswith("]") else host.rsplit(":", 1)[0]) not in LOCAL_HOSTS:
+    name = host if host.endswith("]") else host.rsplit(":", 1)[0]
+    extra = os.environ.get("CLEARYIELD_HOST", "").strip().lower()
+    proxied = _proxied(request)
+    if name not in LOCAL_HOSTS and not (extra and name.lower() == extra):
         return JSONResponse({"detail": "ClearYield only answers on localhost."}, status_code=400)
-    if request.url.path.startswith("/api/") and _from_another_site(request, host):
+    path = request.url.path
+    if path.startswith(("/api/", "/login")) and _from_another_site(request, host):
         return JSONResponse({"detail": "ClearYield only answers its own page."}, status_code=403)
+    if not auth.enabled():
+        if proxied or name not in LOCAL_HOSTS:
+            return JSONResponse({"detail": "Set a password first: python -m backend.auth"}, status_code=403)
+    elif not (path.startswith("/static/") or path in ("/login", "/favicon.ico")
+              or (path == "/api/stop" and not proxied and name in LOCAL_HOSTS)  # run.bat --restart
+              or auth.valid(request.cookies.get(auth.COOKIE))):
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": "Sign in first.", "signIn": True}, status_code=401)
+        return RedirectResponse("/login", status_code=303)
     return await call_next(request)
+
+
+def _proxied(request):
+    """Whether it came through a proxy such as Tailscale Serve (which always says so), whatever Host it claims."""
+    return any(h.startswith(("x-forwarded-", "tailscale-")) or h == "forwarded" for h in request.headers)
 
 
 def _from_another_site(request, host):
@@ -230,6 +250,8 @@ def _from_another_site(request, host):
     if site and site not in ("same-origin", "none"):
         return True
     origin = request.headers.get("origin")
+    if origin == "null" and site == "same-origin":  # our own form: Referrer-Policy no-referrer hides its origin
+        return False
     return bool(origin) and urlsplit(origin).netloc != host
 
 
@@ -260,6 +282,31 @@ app.mount("/static", StaticFiles(directory=FRONT), name="static")
 @app.get("/")
 def index():
     return FileResponse(FRONT / "index.html")
+
+
+@app.get("/login")
+def login_page():
+    return HTMLResponse(auth.page()) if auth.enabled() else RedirectResponse("/", status_code=303)
+
+
+@app.post("/login")
+async def login(request: Request):
+    if not auth.enabled():
+        return RedirectResponse("/", status_code=303)
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > 4096:
+            return HTMLResponse(auth.page("That password isn't right."), status_code=400)
+    password = parse_qs(body.decode("utf-8", "replace")).get("password", [""])[0]
+    if not await asyncio.to_thread(auth.check, password):
+        secs = auth.wait()
+        message = f"Too many wrong tries. Try again in {secs} seconds." if secs else "That password isn't right."
+        return HTMLResponse(auth.page(message), status_code=429 if secs else 401)
+    response = RedirectResponse("/", status_code=303)
+    response.set_cookie(auth.COOKIE, auth.session(), max_age=auth.SESSION_DAYS * 86400, httponly=True,
+                        samesite="strict", secure=_proxied(request))  # the proxy is https; localhost isn't
+    return response
 
 
 @app.get("/favicon.ico", include_in_schema=False)
