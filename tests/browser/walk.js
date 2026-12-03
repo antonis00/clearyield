@@ -438,7 +438,7 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   await pfTab("performance");
   expect("portfolio: chart #pfPerf", await canvasDrawn("#pfPerf"));
   const how = await p.evaluate(() => ({ open: document.querySelector("#pfHow details")?.open, text: document.querySelector("#pfHow").innerText }));
-  expect("portfolio: how returns are measured, under Risk, each measure for what it answers", how.open && /money-weighted/.test(how.text) && /Time-weighted/.test(how.text) && /Same money in SPY/.test(how.text), how.text.slice(0, 160));
+  expect("portfolio: how returns are measured, under Risk, each measure for what it answers", how.open && /money-weighted/.test(how.text) && /Time-weighted/.test(how.text) && /Same money in ACWI/.test(how.text), how.text.slice(0, 160));
   // Core and satellite: SPY is core by default, the rest satellite; the risk shares add up; the comparison is drawn
   const cs = pf.coreSatellite, spy = pf.positions.find((r) => r.ticker === "SPY");
   expect("portfolio: core is the index fund", spy.bucket === "core" && Math.abs(cs.core - spy.value / pf.total) < 1e-9 && cs.action, `core ${(cs.core * 100).toFixed(1)}%, ${cs.action}`);
@@ -1023,7 +1023,7 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   await p.click("#refreshDigest");
   await p.waitForFunction(() => /Your portfolio (gained|lost)/.test(document.querySelector("#digestList").innerText), null, { timeout: SLOW });
   const dig = await p.evaluate(() => ({ text: document.querySelector("#digestList").innerText, links: [...document.querySelectorAll("#digestList a")].map((a) => a.getAttribute("href")), tip: document.querySelector("#digestInfo .info")?.dataset.tip || "" }));
-  expect("dashboard: digest covers the portfolio, with its rules explained", /Your portfolio (gained|lost) .* against what you paid/.test(dig.text) && /yields 0\.15 or 0\.40 percentage points/.test(dig.tip) && dig.links.every((h) => /^https?:\/\//.test(h)), dig.text.split("\n")[0]);
+  expect("dashboard: digest covers the portfolio, with its rules explained", /Your portfolio (gained|lost) .* with a total gain of/.test(dig.text) && /yields 0\.15 or 0\.40 percentage points/.test(dig.tip) && dig.links.every((h) => /^https?:\/\//.test(h)), dig.text.split("\n")[0]);
   // Two tabs: Highlights has no headlines; News has only headlines, each a link; the counts add up; the choice is kept
   const tabs = async () => p.evaluate(() => ({ labels: [...document.querySelectorAll("#digestTabs button")].map((b) => b.textContent), on: document.querySelector("#digestTabs .on")?.dataset.tab,
     items: [...document.querySelectorAll("#digestList li")].map((li) => ({ news: li.classList.contains("k-news"), link: li.querySelector("a")?.getAttribute("href") || null })) }));
