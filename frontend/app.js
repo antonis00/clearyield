@@ -102,12 +102,15 @@ const bar = (s) => `<div class="bar"><i style="width:${isNum(s) ? s : 0}%;backgr
 function toast(msg, ms = 3500) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), ms); }
 const missingNote = (p) => `<b>Incomplete:</b> no current data for ${esc(p.missing.join(", "))}, so these totals leave ${p.missing.length > 1 ? "them" : "it"} out and weights and rebalancing are withheld. Check the symbol, or try again later.`;
 const loading = (el, msg = "Loading…") => { el.innerHTML = `<div class="muted"><span class="spinner"></span>${msg}</div>`; };
+// The factors' names on the page. The "risk" factor is called Calm, since a high score is the good, steady side
+const factorName = (k) => (k === "risk" ? "calm" : k);
+const factorTitle = (k) => factorName(k)[0].toUpperCase() + factorName(k).slice(1);
 const FACTOR_INFO = {
   value: "Value: is the price cheap for what the company earns and owns? From P/E, forward P/E, price/book, EV/EBITDA and free-cash-flow yield. A higher score means cheaper. Stocks only. Track record (Score check, 2017-2026): suggestive, not proven.",
   quality: "Quality: how profitable and financially sound the business is. From return on equity, operating and net margins, debt/equity and the current ratio. A higher score means a stronger business. Stocks only. Track record (Score check, 2017-2026): it pointed the wrong way, mostly in Europe: read it as a description of the business, not a prediction.",
   growth: "Growth: how fast the business is growing. From revenue and net income growth a year over the last three annual statements (the latest quarter against a year before, where there aren't three years or a loss at either end), and forecast against trailing earnings per share. A higher score means faster growth. Stocks only. Track record (Score check, 2017-2026): no evidence it predicted returns.",
   momentum: "Momentum: how the price has been trending. From the 12-month return leaving out the last month, the price against its 200-day average, and the 3-month return, measured in US dollars so a currency's inflation doesn't count as a trend. A higher score means a stronger trend. All assets. Track record (Score check, 2017-2026): suggestive within countries.",
-  risk: "Risk: how bumpy the ride has been. From 1-year volatility and the largest fall from a peak in the past year, plus beta for stocks. A higher score means lower risk. One scale for every asset, crypto included. Track record (Score check, 2017-2026): works: calmer-scored stocks stayed calmer.",
+  risk: "Calm: how steady the price has been. From 1-year volatility and the largest fall from a peak in the past year. A higher score means a calmer price, so LOWER risk. One scale for every asset, crypto included. Track record (Score check, 2017-2026): works: calmer-scored stocks stayed calmer.",
 };
 // A small "i" that explains something on hover or keyboard focus; the text is shown by the floating tooltip below
 const infoIcon = (text) => `<span class="info" tabindex="0" role="img" aria-label="${esc(text)}" data-tip="${esc(text)}">i</span>`;
@@ -122,8 +125,8 @@ function factorGap(info, name) {
 }
 // What the overall score is built from, or why there isn't one
 function compositeBasis(info, scores) {
-  if (info.assetClass === "Other") return ["not given to market indicators", "Indexes, currencies and futures get no overall score, because they aren't something you hold. Their momentum and risk are still shown below for context."];
-  if (info.assetClass !== "Stocks") return ["trend & risk only", `${KIND[info.assetClass] === "crypto" ? "Crypto has" : "Funds have"} no company accounts, so value, quality and growth don't apply. The score is the momentum and risk factors only, so compare it with other ${KIND[info.assetClass]}, not with a stock's.`];
+  if (info.assetClass === "Other") return ["not given to market indicators", "Indexes, currencies and futures get no overall score, because they aren't something you hold. Their momentum and calm scores are still shown below for context."];
+  if (info.assetClass !== "Stocks") return ["trend & calm only", `${KIND[info.assetClass] === "crypto" ? "Crypto has" : "Funds have"} no company accounts, so value, quality and growth don't apply. The score is the momentum and calm factors only, so compare it with other ${KIND[info.assetClass]}, not with a stock's.`];
   const missing = ACCOUNTS.concat(["momentum", "risk"]).filter((k) => !isNum(scores.factors[k]));
   return [null, missing.length ? `Built from the factors that have data. Left out: ${missing.join(", ")}.` : null];
 }
@@ -727,7 +730,7 @@ function renderHeader(s) {
   const w = state.meta.settings.weights;
   const [kind, why] = compositeBasis(i, s.scores);
   const basis = kind || (Object.values(w).every((v) => Math.abs(v - 0.2) < 0.005) ? "balanced"
-    : Object.entries(w).map(([k, v]) => `${k[0].toUpperCase()} ${Math.round(v * 100)}`).join(" · "));
+    : Object.entries(w).map(([k, v]) => `${factorTitle(k)[0]} ${Math.round(v * 100)}`).join(" · "));
   const note = s.scores.stanceNote ? `${s.scores.stanceNote} ${why || ""}`.trim() : why;
   $("#rStance").innerHTML = `${badge(s.scores.stance)}<div class="muted sm">Composite (${esc(basis)})${note ? ` ${infoIcon(note)}` : ""}</div>`;
   $("#btnWatch").textContent = s.watched ? "✓ Watching" : "+ Watchlist";
@@ -890,10 +893,10 @@ function renderFactors(s) {
     + (b?.kind === "sector" && !b.pending ? ` · value, quality and growth within the sector${isNum(b.fixedComposite) ? `; ${num(b.fixedComposite, 0)} overall on the fixed thresholds` : ""} ${infoIcon(BASIS_INFO)}` : "");
   mkChart("radar", {
     type: "radar",
-    data: { labels: names.map((n) => n[0].toUpperCase() + n.slice(1)), datasets: [{ data: names.map((n) => f[n]), spanGaps: true, backgroundColor: tint("--accent", "33"), borderColor: C("--accent"), pointBackgroundColor: C("--accent") }] },
+    data: { labels: names.map(factorTitle), datasets: [{ data: names.map((n) => f[n]), spanGaps: true, backgroundColor: tint("--accent", "33"), borderColor: C("--accent"), pointBackgroundColor: C("--accent") }] },
     options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { r: { min: 0, max: 100, ticks: { display: false, stepSize: 25 }, grid: { color: C("--line") }, angleLines: { color: C("--line") }, pointLabels: { color: C("--text"), font: { size: 12 } } } } },
   });
-  $("#factorList").innerHTML = names.map((n) => `<div class="factor"><div class="fh"><span>${n} ▸ ${factorInfo(n)}</span><span style="color:${scoreColor(f[n])}">${isNum(f[n]) ? num(f[n], 0) : "—"}</span></div>${isNum(f[n]) ? bar(f[n]) : `<div class="gap">${esc(s.scores.thin?.[n] || factorGap(s.info, n))}</div>`}${basisLine(s.scores.basis, n)}<div class="peer" data-peer="${n}"></div>
+  $("#factorList").innerHTML = names.map((n) => `<div class="factor"><div class="fh"><span>${factorName(n)} ▸ ${factorInfo(n)}</span><span style="color:${scoreColor(f[n])}">${isNum(f[n]) ? num(f[n], 0) : "—"}</span></div>${isNum(f[n]) ? bar(f[n]) : `<div class="gap">${esc(s.scores.thin?.[n] || factorGap(s.info, n))}</div>`}${basisLine(s.scores.basis, n)}<div class="peer" data-peer="${n}"></div>
     <div class="parts">${(s.scores.breakdown[n] || []).map((p) => `<div><span>${esc(p.label)}<small>0 at ${fmtBound(p.bad, p.fmt === "loss" ? "num" : p.fmt === "negative equity" ? "x" : p.fmt)}, 100 at ${fmtBound(p.good, p.fmt === "loss" ? "num" : p.fmt === "negative equity" ? "x" : p.fmt)}</small></span><span>${fmtPart(p)}</span><span style="color:${scoreColor(p.score)}"${p.note ? ` title="${esc(p.note)}"` : ""}>${isNum(p.score) ? num(p.score, 0) : p.note ? "not used" : "n/a"}</span></div>${p.note && p === (s.scores.breakdown[n] || []).find((x) => x.note) ? `<div class="part-note">${esc(p.note)}</div>` : ""}`).join("") || '<div><span>No data for this factor</span></div>'}</div></div>`).join("");
   $$(".factor .fh").forEach((h) => h.onclick = (e) => { if (!e.target.closest(".info")) h.parentElement.classList.toggle("open"); });
   $("#signalList").innerHTML = s.scores.signals.map((x) => `<li class="t${x.tone}">${esc(x.text)}</li>`).join("") || "<li>No notable signals.</li>";
@@ -1064,7 +1067,7 @@ function renderHistory(s) {
   state.charts.rHist?.destroy(); delete state.charts.rHist;
   if (!h.length) { el.innerHTML = s.watched ? "" : '<span class="muted sm">Score history builds up daily for what you hold or watch.</span>'; return; }
   const first = h[0], last = h[h.length - 1], d = last.composite - first.composite;
-  const tip = infoIcon("The overall score worked out each day for what you hold or watch, so you can see whether its case is getting better or worse. It moves with prices (momentum, risk, valuation) and with new statements.");
+  const tip = infoIcon("The overall score worked out each day for what you hold or watch, so you can see whether its case is getting better or worse. It moves with prices (momentum, calm, valuation) and with new statements.");
   const change = h.length > 1 ? `${num(first.composite, 1)} → <b>${num(last.composite, 1)}</b> <span class="${d > 0.05 ? "up" : d < -0.05 ? "down" : "muted"}">(${d >= 0 ? "+" : ""}${num(d, 1)})</span>` : `<b>${num(last.composite, 1)}</b> <span class="muted">one day so far</span>`;
   el.innerHTML = `<div class="hist-h"><h4>Overall score since ${esc(first.date)}</h4>${tip}<span class="hist-v">${change}</span></div>${h.length > 1 ? '<div class="hist-box"><canvas id="rHist"></canvas></div>' : ""}`;
   if (h.length < 2) return;
@@ -1299,7 +1302,7 @@ $("#btnCompare").onclick = async () => {
       { k: "sharpe", label: `Sharpe ${infoIcon(`Return above cash for each unit of swing, over ${words}. Higher is better; above 1 is good.`)}`, num: 1, fmt: (v) => num(v) },
       { k: "costRatio", label: `Fund cost ${infoIcon("A fund's yearly cost, already taken out of its price. Set your own figure in the Portfolio's Fund costs card.")}`, num: 1, fmt: (v, r) => r.assetClass !== "ETFs" ? '<span class="muted">—</span>' : isNum(v) ? `${pct(v, 2, false)}${r.costFrom === "you" ? ' <span class="muted sm">yours</span>' : ""}` : '<span class="muted sm">no figure</span>' },
       { k: "pe", label: "P/E", num: 1, fmt: (v) => num(v, 1) }, { k: "divYield", label: "Yield", num: 1, fmt: (v) => pct(v, 2, false) },
-      ...F.map((f) => ({ k: `f_${f}`, label: `${{ value: "Val", quality: "Qual", growth: "Grow", momentum: "Mom", risk: "Risk" }[f]} ${infoIcon(FACTOR_INFO[f] || f)}`, num: 1, fmt: (v) => isNum(v) ? `<span style="color:${scoreColor(v)}">${num(v, 0)}</span>` : '<span class="muted">—</span>' })),
+      ...F.map((f) => ({ k: `f_${f}`, label: `${{ value: "Val", quality: "Qual", growth: "Grow", momentum: "Mom", risk: "Calm" }[f]} ${infoIcon(FACTOR_INFO[f] || f)}`, num: 1, fmt: (v) => isNum(v) ? `<span style="color:${scoreColor(v)}">${num(v, 0)}</span>` : '<span class="muted">—</span>' })),
       { k: "composite", label: "Score", num: 1, fmt: (v, r) => isNum(v) ? `<b style="color:${scoreColor(v)}">${num(v, 0)}</b><span class="sub">${esc(r.stance || "")}</span>` : '<span class="muted">—</span>' },
     ], d.meta.map((m) => ({ ...m, ...Object.fromEntries(F.map((f) => [`f_${f}`, m.factors?.[f]])) })), { stock: (r) => r.ticker });
     const cm = d.correlation;
@@ -1323,7 +1326,7 @@ const MORE_FILTERS = [
   ["min_ret1y", "Min 1Y return %", 0.01], ["max_ret1y", "Max 1Y return %", 0.01], ["min_ytd", "Min YTD return %", 0.01], ["max_ytd", "Max YTD return %", 0.01],
   ["min_off_high", "Min % below 52w high", 0.01], ["max_off_high", "Max % below 52w high", 0.01], ["max_above_low", "Max % above 52w low", 0.01],
   ["min_rsi", "Min RSI", 1], ["max_rsi", "Max RSI", 1],
-  ["min_value", "Min value score", 1], ["min_quality", "Min quality score", 1], ["min_growth", "Min growth score", 1], ["min_momentum", "Min momentum score", 1], ["min_risk", "Min risk score", 1],
+  ["min_value", "Min value score", 1], ["min_quality", "Min quality score", 1], ["min_growth", "Min growth score", 1], ["min_momentum", "Min momentum score", 1], ["min_risk", "Min calm score", 1],
 ];
 $("#scrMoreFields").innerHTML = MORE_FILTERS.map(([k, label]) => `<label>${label}<input type="number" name="more-${k}" data-more="${k}"></label>`).join("");
 const moreCount = () => { const n = $$("#scrMoreFields input").filter((i) => i.value !== "").length; $("#scrMoreCount").textContent = n ? `(${n} set)` : ""; };
@@ -1334,7 +1337,7 @@ Object.assign(FILTER_LABELS, {
   min_ret1y: ["Min 1Y return", (v) => pct(v, 0)], max_ret1y: ["Max 1Y return", (v) => pct(v, 0)], min_ytd: ["Min YTD", (v) => pct(v, 0)], max_ytd: ["Max YTD", (v) => pct(v, 0)],
   min_off_high: ["Below 52w high by ≥", (v) => pct(v, 0, false)], max_off_high: ["Below 52w high by ≤", (v) => pct(v, 0, false)], max_above_low: ["Above 52w low by ≤", (v) => pct(v, 0, false)],
   min_rsi: ["Min RSI", (v) => v], max_rsi: ["Max RSI", (v) => v],
-  min_value: ["Min value", (v) => v], min_quality: ["Min quality", (v) => v], min_growth: ["Min growth", (v) => v], min_risk: ["Min risk score", (v) => v],
+  min_value: ["Min value", (v) => v], min_quality: ["Min quality", (v) => v], min_growth: ["Min growth", (v) => v], min_risk: ["Min calm score", (v) => v],
 });
 const filterChips = (f) => Object.entries(FILTER_LABELS).filter(([k]) => isNum(f[k]) && f[k] !== "").map(([k, [label, show]]) => `<span class="pill">${label}: ${show(f[k])}</span>`).join("");
 function fillFilterForm(f) {
@@ -1376,7 +1379,7 @@ async function runScreen(body) {
       { k: "revGrowth", label: "Rev g.", num: 1, fmt: (v) => cpct(v) }, { k: "roe", label: "ROE", num: 1, fmt: (v) => pct(v, 0, false) },
       { k: "f_value", label: `Val ${factorInfo("value")}`, num: 1, fmt: (v) => num(v, 0) }, { k: "f_quality", label: `Qual ${factorInfo("quality")}`, num: 1, fmt: (v) => num(v, 0) },
       { k: "f_growth", label: `Grow ${factorInfo("growth")}`, num: 1, fmt: (v) => num(v, 0) }, { k: "f_momentum", label: `Mom ${factorInfo("momentum")}`, num: 1, fmt: (v) => num(v, 0) },
-      { k: "f_risk", label: `Risk ${factorInfo("risk")}`, num: 1, fmt: (v) => num(v, 0) },
+      { k: "f_risk", label: `Calm ${factorInfo("risk")}`, num: 1, fmt: (v) => num(v, 0) },
       { k: "composite", label: `Score ${infoIcon("Below the score: the share of the other stocks in the same sector, from every market in the list, whose overall score this one beats. 50% is the sector's middle; a sector with fewer than 8 others isn't ranked.")}`,
         num: 1, fmt: (v, r) => `<b>${num(v, 0)}</b>${isNum(r.sectorBeats) ? `<span class="sub" title="Better than ${pct(r.sectorBeats, 0, false)} of ${r.sectorOf} other ${esc(r.sector)} stocks">beats ${pct(r.sectorBeats, 0, false)}</span>` : ""}` },
       { k: "stance", label: "Stance", fmt: (v, r) => `${badge(v)}${r.scoredOn !== "All factors" ? `<span class="sub">${esc(r.scoredOn)}</span>` : ""}` },
@@ -1771,7 +1774,7 @@ function oppTable(d) {
     { k: "f_quality", label: head("Quality", FACTOR_INFO.quality), num: 1, fmt: chip },
     { k: "f_growth", label: head("Growth", FACTOR_INFO.growth), num: 1, fmt: chip },
     { k: "f_momentum", label: head("Trend", FACTOR_INFO.momentum), num: 1, fmt: chip },
-    { k: "f_risk", label: head("Calm", `${FACTOR_INFO.risk} A high score means LOW risk.`), num: 1, fmt: chip },
+    { k: "f_risk", label: head("Calm", FACTOR_INFO.risk), num: 1, fmt: chip },
     { k: "pe", label: head("P/E", "Price to earnings: what you pay for each unit of yearly profit. Lower is cheaper; none when the company made a loss."), num: 1, fmt: (x) => (isNum(x) && x > 0 ? `${num(x, 1)}x` : "—") },
     { k: "ret1y", label: head("1-year return", "The price change over the past year, in the stock's own currency."), num: 1, fmt: (x) => (isNum(x) ? cpct(x) : "—") },
     { k: "fromHigh", label: head("Below high", "How far the price is under its highest point of the past year (0% = at the high)."), num: 1, fmt: (x) => (!isNum(x) ? "—" : Math.abs(x) < 0.005 ? "0%" : pct(x, 0)) },  // never "-0%"
@@ -2743,7 +2746,8 @@ async function loadScoreCheck() {
   $("#scMethod").textContent = `Every month of the past ten years, every stock in the list (${byReg}) was scored as it stood that day, by today's rules, using only what was public then. `
     + `Each score is judged by how well it ranked what came next over ${h} months: the rank IC is 0 for no better than chance and 1 for perfect (0.05 is already useful in practice), worked out within each group of regions every month. `
     + `The p-value is the chance of an IC this high if the score ranked no better than chance, allowing for the months overlapping: under 0.025 counts as working, under 0.16 as suggestive. `
-    + `Risk is judged on the swings that followed, not the return. Company figures go back four years, prices ten.`;
+    + `Calm is judged on the swings that followed, not the return. Company figures go back four years, prices ten.`;
+  if (d.factors.risk) d.factors.risk.label = "Calm";  // the kept research still calls it Risk (calm)
   const rows = Object.entries(d.factors);
   const same = (f) => [f.local, f.lag120].filter(Boolean).every((x) => x.verdict === f.verdict);
   const pill = (v) => `<span class="pill ${SC_TONE[v] || ""}">${esc(v)}</span>`;
@@ -2986,7 +2990,7 @@ function loadSettings() {
   loadSetup();  // whether to offer the hidden checklist back
   const s = state.meta.settings;
   taxResOptions($("#sTaxRes"), s.tax_residence);
-  $("#weightSliders").innerHTML = Object.entries(wholeShares(s.weights)).map(([k, v]) => `<div class="wrow"><label>${esc(k)} ${factorInfo(k)}</label><input type="range" name="weight-${esc(k)}" min="0" max="100" value="${v}" data-w="${esc(k)}"><span>${v}%</span><button type="button" class="lock" data-lock="${esc(k)}"></button></div>`).join("");
+  $("#weightSliders").innerHTML = Object.entries(wholeShares(s.weights)).map(([k, v]) => `<div class="wrow"><label>${esc(factorName(k))} ${factorInfo(k)}</label><input type="range" name="weight-${esc(k)}" min="0" max="100" value="${v}" data-w="${esc(k)}"><span>${v}%</span><button type="button" class="lock" data-lock="${esc(k)}"></button></div>`).join("");
   weightMix = { ...wholeShares(s.weights) }; weightLast = { ...weightMix };
   $$("[data-w]").forEach((r) => { r.oninput = () => moveWeight(r.dataset.w, Number(r.value)); });
   $$("[data-lock]").forEach((b) => { b.onclick = () => lockWeight(b.dataset.lock); });
@@ -3085,7 +3089,7 @@ function showLocks() {
   $$("[data-lock]").forEach((b) => {
     const k = b.dataset.lock, on = weightLocks.has(k);
     b.setAttribute("aria-pressed", on);
-    b.setAttribute("aria-label", `${on ? "Unlock" : "Lock"} ${k}`);
+    b.setAttribute("aria-label", `${on ? "Unlock" : "Lock"} ${factorName(k)}`);
     b.title = on ? "Locked: keeps its number while the others move. Click to unlock" : "Lock: keeps its number while the others move";
     b.innerHTML = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="${on ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.4"/><path d="${on ? "M5 7V5a3 3 0 0 1 6 0v2" : "M5 7V4.5a3 3 0 0 1 5.8-1.1"}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
   });
@@ -3112,7 +3116,7 @@ function settingsSaved() {
 // How value, quality and growth are scored: on one fixed scale for every company, or against the stock's own sector
 const BASIS_INFO = "Fixed thresholds: every company meets the same limits (a P/E of 15 scores the same for a bank and a software company). "
   + "Within the sector: each of the three becomes the share of the other stocks in its sector, from every market in the list, that it beats "
-  + "on the fixed-threshold score, so a bank is compared with banks. Momentum and risk stay on the fixed scale. Research shows both.";
+  + "on the fixed-threshold score, so a bank is compared with banks. Momentum and calm stay on the fixed scale. Research shows both.";
 function setBasis(b) {
   $$("#basisSeg button").forEach((x) => { x.classList.toggle("on", x.dataset.basis === b); x.setAttribute("aria-checked", x.dataset.basis === b); });
 }

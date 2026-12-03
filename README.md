@@ -60,9 +60,9 @@ Each asset gets five factor scores from 0 to 100. Every metric maps linearly bet
 - **Quality:** ROE, operating and net margin, debt/equity, current ratio
 - **Growth:** revenue growth, earnings growth, forward vs trailing EPS
 - **Momentum:** 12-1 month return, price vs 200-day average, 3-month return
-- **Risk** (higher = calmer): volatility, 1Y max drawdown, beta
+- **Calm** (higher = a steadier price, so lower risk): volatility, 1Y max drawdown
 
-The composite is a weighted average of the factors that have data. ETFs and crypto have no fundamentals, so they are scored on momentum and risk only, and the screener ranks each asset class separately. Stances follow the composite: ≥70 Strong, ≥58 Favorable, ≥45 Neutral, ≥35 Caution, otherwise Weak. The thresholds live in `backend/scoring.py` if you want to tune them.
+The composite is a weighted average of the factors that have data. ETFs and crypto have no fundamentals, so they are scored on momentum and calm only, and the screener ranks each asset class separately. Stances follow the composite: ≥70 Strong, ≥58 Favorable, ≥45 Neutral, ≥35 Caution, otherwise Weak. The thresholds live in `backend/scoring.py` if you want to tune them.
 
 ## Tickers
 

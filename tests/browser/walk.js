@@ -725,7 +725,7 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
     && /^Overall score/.test(sc.rows[5]) && /stocks · \d{4}-\d\d to \d{4}-\d\d/.test(sc.meta) && /rank IC/.test(sc.method) && sc.caveats === 8 && sc.regions === 7, JSON.stringify(sc).slice(0, 300));
   expect("score check: the three changes tested, each adopted or not with why", sc.cands.length === 3 && sc.cands.every((r) => /adopted/.test(r)) && !/undefined|NaN/.test(sc.cands.join(" ")), sc.cands.slice(0, 2).join(" | "));
   await p.click('.sc-detail:last-of-type summary'); await p.click('#scKind [data-sc="risk"]'); await p.waitForTimeout(300);
-  expect("score check: month by month, a score's IC per date", (await canvasDrawn("#scChart")) && await p.evaluate(() => /Risk \(calm\): rank IC/.test(state.charts.scChart.data.datasets[0].label)));
+  expect("score check: month by month, a score's IC per date", (await canvasDrawn("#scChart")) && await p.evaluate(() => /Calm: rank IC/.test(state.charts.scChart.data.datasets[0].label)));
   // Round 3 (within the sector) is its own run, started once round 2's is kept: shown when it's done
   for (let i = 0; i < 120; i++) {  // a promise from waitForFunction counts as true at once: ask until the run is done
     if (!(await p.evaluate(async () => (await (await fetch("/api/scorecheck?round=3")).json()).building))) break;

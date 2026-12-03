@@ -8,6 +8,12 @@ from . import indicators as ind
 FACTORS = ["value", "quality", "growth", "momentum", "risk"]
 
 
+def factor_name(k):
+    """What a factor is called in words: "risk" is stored so, but called calm, since a high score is the steady side."""
+    return "calm" if k == "risk" else k
+
+
+
 def lin(x, bad, good):
     """Map x to 0..100 where `bad` -> 0 and `good` -> 100 (works for inverted ranges)."""
     if x is None:

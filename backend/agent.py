@@ -13,7 +13,7 @@ import time
 
 import httpx
 
-from . import ai, data, db, insights, portfolio
+from . import ai, data, db, insights, portfolio, scoring
 from . import indicators as ind
 from .ai import _f_money, _f_num, _f_pct, _f_x
 from .universe import REGIONS
@@ -34,8 +34,8 @@ SYSTEM = (
     "- Every figure must come from the data or the question. Never invent, estimate or bring in outside benchmarks "
     "(a sector median, a 'typical' range); look peers up instead (screen, or compare with SPY or VWCE.DE). Say when you "
     "work a figure out; a difference of two percentages is in percentage points.\n"
-    "- Rose or fell, beat or missed: as the data's sign says. Scores run 0-100, higher is better: a high risk score "
-    "means calm, LOW risk.\n"
+    "- Rose or fell, beat or missed: as the data's sign says. Scores run 0-100, higher is better: a high calm score "
+    "means a steady price, LOW risk.\n"
     "- Diversification: use measured correlations (fits_your_portfolio, or compare with the holdings), never a "
     "sector's reputation.\n"
     "- Nobody knows a future price or return: asked for one, say so first. An analysts' target is an opinion with no date, never "
@@ -131,10 +131,10 @@ def get_stock(ticker):
         d["Within its sector"] = "not available yet: the sector table is being prepared"
     elif peers:
         d["Within its sector"] = {"sector": peers["sector"], "other stocks compared": peers["others"],
-                                  **{f"{k} score beats": f"{_f_pct(v['beats'], 0)} of {v['of']} others (their middle: {_f_num(v['median'], 0)})"
+                                  **{f"{scoring.factor_name(k)} score beats": f"{_f_pct(v['beats'], 0)} of {v['of']} others (their middle: {_f_num(v['median'], 0)})"
                                      if v["beats"] is not None else f"not ranked: {v['of']} others with this score" for k, v in peers["ranks"].items()},
                                   "meaning": "the share of the other stocks in the same sector, from every market in the app's list, that this score beats; 50% is the middle. "
-                                             "Every score is better when higher: a risk score that beats most means calmer than most"}
+                                             "Every score is better when higher: a calm score that beats most means calmer than most"}
     # The latest day's move, with its date: without it "did it move today" had no answer, and a closed market's
     # last price could be read as today's
     c = full["Close"].dropna()

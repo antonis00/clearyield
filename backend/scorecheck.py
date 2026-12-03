@@ -47,7 +47,7 @@ DECIDE = ("North America", "Asia-Pacific")                         # decisions r
 CONFIRM = ("Europe", "Middle East & Africa", "Latin America")      # ...and are confirmed on these
 FACTORS = ("value", "quality", "growth", "momentum", "risk")
 FUNDAMENTAL = ("value", "quality", "growth")
-LABELS = {"value": "Value", "quality": "Quality", "growth": "Growth (1-year)", "momentum": "Momentum", "risk": "Risk (calm)",
+LABELS = {"value": "Value", "quality": "Quality", "growth": "Growth (1-year)", "momentum": "Momentum", "risk": "Calm",
           "composite": "Overall score"}
 # The round 2 candidates (docs/score-research.md): (row key, label, the live score it would replace)
 CANDIDATES = [("quality_gp", "Quality as gross profitability", "quality"),

@@ -413,7 +413,7 @@ def test_screener_ranks_each_asset_class_separately():
         for cls in ("Stocks", "ETFs", "Crypto"):
             scores = [r["composite"] for r in rows if r["assetClass"] == cls]
             assert scores and scores == sorted(scores, reverse=True), cls
-        assert all(r["scoredOn"] == "Trend & risk only" for r in rows if r["assetClass"] != "Stocks")
+        assert all(r["scoredOn"] == "Trend & calm only" for r in rows if r["assetClass"] != "Stocks")
         assert all(r["scoredOn"] == "All factors" for r in rows if r["assetClass"] == "Stocks")
         # Yield means the same thing for every asset, so that sort stays a single list
         mixed = c.post("/api/screener", json={"markets": ["US", "ETFs"], "filters": {"sort": "divYield"}}).json()["rows"]
@@ -4005,7 +4005,7 @@ def test_brief_accuracy():
     assert data["Annual accounts, oldest first"] == [{"Year": "2025", "Revenue": "391.04B USD", "Free cash flow": "108.80B USD"}]
     assert "1.4213" not in flat and "null" not in flat and "Beta" not in flat, "missing figures are left out"
     # 2. What the scores mean, with risk spelled out
-    assert "higher means calmer, so LOWER risk" in data["What the scores mean"] and data["ClearYield scores"]["Risk factor"] == "76.5 out of 100"
+    assert "higher means calmer, so LOWER risk" in data["What the scores mean"] and data["ClearYield scores"]["Calm factor"] == "76.5 out of 100"
     # 4. Only headlines that name the company, with their dates
     assert data["Recent headlines naming the company"] == ["2026-11-07 Reuters: Apple unveils new iPhone", "2026-11-06 : Market wrap: Nasdaq falls"]
     assert ai.relevant_headlines([{"title": "Saudi stocks rise"}], "2222.SR", "Saudi Arabian Oil Company") == [], "a country name alone isn't the company"

@@ -293,7 +293,7 @@ def relevant_headlines(news, ticker, name, limit=8):
 
 
 SCORE_KEY = ("Scores run from 0 to 100, and higher is always better. Value: higher means cheaper. Quality: higher means more "
-             "profitable and sounder. Growth: higher means faster growth. Momentum: higher means a stronger price trend. Risk: "
+             "profitable and sounder. Growth: higher means faster growth. Momentum: higher means a stronger price trend. Calm: "
              "higher means calmer, so LOWER risk. Stance bands: 70+ Strong, 58+ Favorable, 45+ Neutral, 35+ Caution, below 35 Weak.")
 
 
@@ -316,7 +316,7 @@ def _basis_lines(basis):
     if basis.get("pending"):
         return {"How value, quality and growth are scored": "on the fixed thresholds for now (the sector table is being prepared)"}
     out = {"How value, quality and growth are scored": f"within the sector ({basis['sector']}): the share of the other {basis['sector']} stocks in the app's list "
-           "whose score on the fixed thresholds this one beats, times 100; momentum and risk stay on the fixed thresholds"}
+           "whose score on the fixed thresholds this one beats, times 100; momentum and calm stay on the fixed thresholds"}
     for f, w in (basis.get("within") or {}).items():
         out[f"{f.capitalize()} factor on the fixed thresholds"] = f"{w['fixed']:.1f} out of 100" + ("" if w["beats"] is not None else f" (used as is: only {w['of']} other {basis['sector']} stocks have this score)")
     if basis.get("fixedComposite") is not None:
@@ -327,6 +327,7 @@ def _basis_lines(basis):
 def brief_data(ctx):
     """The facts given to the model, grouped and labelled, each with its unit. Missing figures are left out rather
     than sent as null, so the model has nothing to guess about."""
+    from . import scoring
     from .data import main_unit
     i, st, sc = ctx["info"], ctx["stats"], ctx["scores"]
     cur, fin_cur = i.get("currency") or "", i.get("financialCurrency") or i.get("currency") or ""
@@ -367,7 +368,7 @@ def brief_data(ctx):
                                        "Beta": _f_num(i.get("beta"))},
         "ClearYield scores": {"Composite": f"{sc['composite']:.1f} out of 100" if sc.get("composite") is not None else "not scored",
                               "Stance": sc.get("stance"),
-                              **{f"{k.capitalize()} factor": (f"{v:.1f} out of 100" if v is not None else "doesn't apply or no data") for k, v in sc["factors"].items()},
+                              **{f"{scoring.factor_name(k).capitalize()} factor": (f"{v:.1f} out of 100" if v is not None else "doesn't apply or no data") for k, v in sc["factors"].items()},
                               **_basis_lines(sc.get("basis"))},
     }
     out = {g: {k: v for k, v in rows.items() if v not in (None, "")} for g, rows in groups.items()}
@@ -405,7 +406,7 @@ BRIEF_RULES = (
     "Rules: use only the facts in DATA. Write every figure exactly as DATA gives it, keeping its unit (a percentage stays a "
     "percentage, a multiple stays a multiple); you may round, but never convert units or calculate new figures. Don't "
     "compare with history, peers or averages unless DATA gives that comparison. If something isn't in DATA, say it isn't available "
-    "rather than guessing. Read the scores with the key in DATA: a high risk score means LOW risk. Only discuss headlines listed in DATA. "
+    "rather than guessing. Read the scores with the key in DATA: a high calm score means a steady price, so LOW risk. Only discuss headlines listed in DATA. "
     "In What would change the view, describe triggers in words or by the figures in DATA. Don't invent price levels, "
     "thresholds or target multiples: every number you write must appear in DATA.")
 
@@ -619,7 +620,7 @@ def brief(ctx):
     import datetime as dt
     prompt = (f"(Today is {dt.date.today():%A %d %B %Y}.) "
               "Write a research brief for this asset in markdown with these sections: **Snapshot** (2 sentences), "
-              "**Bull case** (3 bullets), **Bear case** (3 bullets), **What the numbers say** (valuation, quality, momentum, risk), "
+              "**Bull case** (3 bullets), **Bear case** (3 bullets), **What the numbers say** (valuation, quality, momentum, calm), "
               "**News read**, **What would change the view** (2-3 triggers). Max ~300 words.\n\n" + BRIEF_RULES + "\n\nDATA:\n" + facts)
     c = config()
     try:
@@ -639,7 +640,7 @@ FILTER_SPEC = {
     "countries": "list of countries within those, e.g. United States, Japan, Qatar, Saudi Arabia, UAE (the Gulf is Qatar, Saudi Arabia, UAE, Kuwait)",
     "max_pe": "number", "min_div_yield": "fraction e.g. 0.03", "min_rev_growth": "fraction", "max_de": "number (x)",
     "min_roe": "fraction", "min_score": "0-100", "min_momentum": "0-100 momentum factor score", "max_vol": "fraction annual volatility",
-    "min_value": "0-100 value factor score", "min_quality": "0-100", "min_growth": "0-100 growth factor score", "min_risk": "0-100 risk factor score (higher = calmer)",
+    "min_value": "0-100 value factor score", "min_quality": "0-100", "min_growth": "0-100 growth factor score", "min_risk": "0-100 calm factor score (higher = calmer)",
     "min_mcap": "market cap in US dollars, e.g. 10000000000", "max_mcap": "market cap in US dollars", "max_pb": "price to book (x)",
     "min_rsi": "0-100", "max_rsi": "0-100", "min_ret1y": "past-year return as a fraction, may be negative", "max_ret1y": "fraction, may be negative",
     "min_ytd": "return since 1 January as a fraction", "max_ytd": "fraction", "min_off_high": "fraction below the 52-week high, e.g. 0.3",
@@ -921,7 +922,7 @@ LIMITS = [
     (("min_value", None), r"value\s+score", "min", "plain"),
     (("min_quality", None), r"quality\s+score", "min", "plain"),
     (("min_growth", None), r"growth\s+score", "min", "plain"),
-    (("min_risk", None), r"(?:risk|safety)\s+score", "min", "plain"),
+    (("min_risk", None), r"(?:risk|safety|calm)\s+score", "min", "plain"),
     ((None, "max_pe"), r"p/?e(?:\s+ratio)?|price[ /-]to[ /-]earnings(?:\s+ratio)?|earnings multiple", "max", "plain"),
     ((None, "max_pb"), r"p/?b(?:\s+ratio)?|price[ /-]to[ /-]book(?:\s+ratio)?", "max", "plain"),
     (("min_div_yield", None), r"(?:dividend\s+)?yield(?:s|ing)?|dividends?|pay(?:s|ing)?", "min", "share"),
@@ -1010,7 +1011,7 @@ def _typed_limits(t):
     stop = r"(?!\b(?:and|with|but)\b)[^\d\n,;]"
     for (lo, hi), subj, way, kind in LIMITS:
         if lo == "min_score":  # "quality score" is a factor's, not the overall score
-            subj = r"(?<!value )(?<!quality )(?<!growth )(?<!momentum )(?<!risk )(?<!safety )" + f"(?:{subj})"
+            subj = r"(?<!value )(?<!quality )(?<!growth )(?<!momentum )(?<!risk )(?<!safety )(?<!calm )" + f"(?:{subj})"
         sign = "-?" if kind == "return" else ""
         unit = rf"(?P<unit>\s*(?:{'|'.join(sorted(_SCALE_WORDS, key=len, reverse=True))})\b)?" if kind == "money" else ""
         cash = r"\$?" if kind == "money" else ""

@@ -170,6 +170,8 @@ Four testers (a beginner, a monthly investor, a phone user, a sceptic) used the 
 
 - **Factor weights** always add up to 100% on screen (`moveWeight`, `showWeights`, `wholeShares`): the moved one stays, the others share the rest in proportion, and saving changes nothing (it used to rescale an 80 to 50 silently). A lock beside each (`weightLocks`, this visit only) keeps its number while the others move; Reset to balanced unlocks all.
 
+- **Calm, not Risk:** the fifth factor is stored as `risk` everywhere (settings, scores, research) but called Calm on the page and to the AI (`factorName`/`factorTitle` in app.js, `scoring.factor_name`), since a high score is the steady side. The Portfolio's Risk card is about risk and keeps its name.
+
 ## Status
 - Every feature passes `tests/test_smoke.py` (demo mode), the browser checks and both walks, and the live values match a raw-Yahoo calculation in `tests/check_live.py`.
 

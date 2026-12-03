@@ -77,7 +77,7 @@ def evaluate_ticker(t, settings, relative=True):
     return full, inf, sc
 
 
-CORE_NOTE = ("A broad index fund, held as the core of a portfolio. Its score is its trend and risk only, which show how the "
+CORE_NOTE = ("A broad index fund, held as the core of a portfolio. Its score is its trend and calm only, which show how the "
              "market has gone rather than whether to hold it, so it gets no stance band. Its cost and how it fits your "
              "targets matter more.")
 
@@ -149,7 +149,7 @@ def _quick_row(t, settings, relative=True):
         "revGrowthBasis": "3y" if inf.get("revenueGrowth3y") is not None else "quarter", "roe": inf.get("returnOnEquity"), "de": inf.get("debtToEquity"),
         "marketCap": inf.get("marketCap"), "vol": ind.volatility(c), "rsi": float(ind.rsi(c).iloc[-1]),
         "composite": sc["composite"], "stance": sc["stance"], **{f"f_{k}": v for k, v in sc["factors"].items()},
-        "scoredOn": "All factors" if inf.get("assetClass") == "Stocks" else "Trend & risk only", "events": upcoming(inf),
+        "scoredOn": "All factors" if inf.get("assetClass") == "Stocks" else "Trend & calm only", "events": upcoming(inf),
         "moveDay": on_which_day(c), "stale": data.is_stale(t), "asOf": c.index[-1].strftime("%Y-%m-%d"),
         "fromHigh": float(c.iloc[-1] / ind.window(c, 252).max() - 1), "fromLow": float(c.iloc[-1] / ind.window(c, 252).min() - 1),
         "retYtd": _since_new_year(c), "marketCapUsd": _usd(inf.get("marketCap"), inf.get("currency")),
