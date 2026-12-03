@@ -178,6 +178,8 @@ Four testers (a beginner, a monthly investor, a phone user, a sceptic) used the 
 
 - **Second user test, Ask:** `prefetch` adds the stress test (`get_stress`) for risk questions, the app's own orders (`draft_orders`) for "what should I do with 2,000", and dividends (with `was_it_cut`) for dividend questions; a question that predicts (`PREDICTION`) or states a fact (`CLAIM`) carries a note to the model; peers read "higher than 39%...; 61% the same or higher"; too much data is answered afresh from the question's own findings. Checked in `test_ask_after_second_user_test`.
 
+- **Second user test, small things:** missing dividends can be recorded together (`recordAllDividends`, all or none, with the tax kept); "Use this one" in the first-fund guide starts the order; a bare symbol not found names the listed one (`_did_you_mean`); Ask's off message points to the dashboard; touch wording where there's no mouse.
+
 ## Status
 - Every feature passes `tests/test_smoke.py` (demo mode), the browser checks and both walks, and the live values match a raw-Yahoo calculation in `tests/check_live.py`.
 

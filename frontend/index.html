@@ -60,7 +60,7 @@
       </div>
     </div>
     <div class="card">
-      <div class="card-h"><h3>Watchlist</h3><span class="muted sm">Click a row to research</span></div>
+      <div class="card-h"><h3>Watchlist</h3><span class="muted sm">Open a row to research it</span></div>
       <div id="watchTable" class="tablewrap"></div>
     </div>
     <div id="macroStrip" class="macro"></div>
@@ -247,7 +247,7 @@
   <section id="view-opportunities" class="view hidden">
     <div class="card">
       <div class="card-h"><h3>Opportunities</h3><button class="btn ghost sm" id="oppRefresh">Refresh</button></div>
-      <p class="muted sm" style="margin:0 0 8px">Today's scores for the stocks in the app's list. Hover a dot or bar for its reasons, click it to research the stock. Scores rate current figures, not future prices, and the list holds today's large companies only, so past winners look better than they were.</p>
+      <p class="muted sm" style="margin:0 0 8px">Today's scores for the stocks in the app's list. Point at a dot (or tap it) for its reasons, and open it to research the stock. Scores rate current figures, not future prices, and the list holds today's large companies only, so past winners look better than they were.</p>
       <div class="markets chips" id="oppMarkets"></div>
       <div id="oppStatus" class="muted sm"></div>
     </div>
@@ -385,7 +385,7 @@
         <div class="form-row"><button class="btn ghost" id="btnPaste">Add these</button></div>
       </details>
     </div>
-    <div class="card hidden" id="divMissCard"><div class="card-h"><h3>Dividends not recorded</h3><span class="muted sm">Yahoo lists these as paid while you held the shares. Record what your broker paid.</span></div><div id="divMiss" class="tablewrap"></div></div>
+    <div class="card hidden" id="divMissCard"><div class="card-h"><h3>Dividends not recorded</h3><span class="muted sm">Yahoo lists these as paid while you held the shares. Record what your broker paid.</span> <button type="button" class="btn ghost sm hidden" id="divAll">Record all</button></div><div id="divMiss" class="tablewrap"></div></div>
     <div class="card">
       <div class="card-h"><h3>Transactions</h3></div>
       <div id="txTable" class="tablewrap"></div>

@@ -881,7 +881,12 @@ def _record(body):
         shares, price, amount = _number(body, "shares"), _number(body, "price"), None
     try:
         if kind == "buy":
-            _hist_or_404(t, "1y")
+            try:
+                _hist_or_404(t, "1y")
+            except HTTPException:
+                if near := _did_you_mean(t):
+                    raise HTTPException(404, f"{t} isn't found. Did you mean {' or '.join(near)}?")
+                raise
         if body.get("check") and (ask := _entry_concerns(t, kind, body.get("date", ""), shares, price, amount)):
             return ok({"id": None, "ask": ask})  # the page asks, then sends it again without `check`
         if kind != "dividend" and body.get("fee") not in (None, "", 0):
@@ -907,6 +912,13 @@ def _with_fee(t, kind, shares, price, fee):
 
 
 PRICE_SLACK = 0.10  # how far outside the day's low-high range a recorded price may be before it's queried
+
+
+def _did_you_mean(t):
+    """The listed symbols a bare one ("VWCE") stands for, for the message when it isn't found."""
+    from .universe import UNIVERSE
+    near = [x for group in UNIVERSE.values() for x in group if x.split(".")[0] == t.split(".")[0] and x != t]
+    return list(dict.fromkeys(near))[:3]
 
 
 def _entry_concerns(t, kind, date, shares, price, amount, skip=None):

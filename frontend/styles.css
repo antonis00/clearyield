@@ -824,3 +824,4 @@ nav a:hover .nav-svg .hole, nav a.active .nav-svg .hole, nav a:hover .nav-svg .i
   .seg { max-width: 100%; overflow-x: auto; }
 }
 @media (pointer: coarse) { .seg button, .btn.ghost.sm, .bucket { min-height: 34px; } }
+.div-all { max-height: 320px; overflow-y: auto; margin-top: 12px; }

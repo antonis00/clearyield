@@ -649,6 +649,16 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   await p.fill("#hCost", "100"); const hTot = await txt("#hTotal");
   expect("portfolio: a comma in a number is a decimal point, never dropped, and the total shows before saving", commas.join("|") === "0.3|||2.5" && /2\.5 × .*100.* = .*250/.test(hTot), JSON.stringify({ commas, hTot }));
   await p.fill("#hShares", ""); await p.fill("#hCost", "");
+  // Missing dividends can all be recorded at once
+  if (await p.isVisible("#divAll")) {
+    const missing = await p.evaluate(async () => (await (await fetch("/api/dividends/unrecorded")).json()).length);
+    const had = await p.evaluate(async () => (await (await fetch("/api/transactions")).json()).filter((t) => t.kind === "dividend").map((t) => t.id));
+    await p.click("#divAll"); await p.waitForTimeout(300); await p.fill("#modal input[name=tax]", "10"); await p.click("#modal form .btn:not(.ghost)");
+    await p.waitForFunction(() => /Recorded \d+ dividends/.test(document.querySelector("#toast").innerText), null, { timeout: SLOW }); await p.waitForTimeout(1500);
+    const got = await p.evaluate(async (had) => { const t = (await (await fetch("/api/transactions")).json()).filter((x) => x.kind === "dividend" && !had.includes(x.id)); return { n: t.length, taxed: t.every((x) => Math.abs(x.withheld / (x.amount + x.withheld) - 0.1) < 1e-4) , ids: t.map((x) => x.id) }; }, had);
+    expect("portfolio: every missing dividend is recorded at once, with the tax kept", got.n === missing && got.taxed, JSON.stringify({ missing, n: got.n, taxed: got.taxed }));
+    await p.evaluate(async (ids) => { for (const i of ids) await fetch(`/api/transactions/${i}`, { method: "DELETE" }); loadPortfolio(); }, got.ids); await p.waitForTimeout(3000);
+  }
   // Back closes a pop-up and stays on the page
   await p.locator("#txTable [data-tedit]").first().click(); await p.waitForTimeout(300);
   await p.goBack(); await p.waitForTimeout(400);

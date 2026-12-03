@@ -12,7 +12,7 @@ import pandas as pd
 
 from . import db
 from . import indicators as ind
-from .universe import MACRO, country_of, currency_guess, name_of, region_of
+from .universe import CORE_FUNDS, MACRO, country_of, currency_guess, name_of, region_of
 
 log = logging.getLogger("clearyield.data")
 
@@ -1254,7 +1254,7 @@ def _demo_info(ticker):
     rng = np.random.default_rng(_seed(ticker) + 1)
     h = _demo_history(ticker)
     price = float(h["Close"].iloc[-1])
-    qt = "CRYPTOCURRENCY" if ticker.endswith("-USD") else "ETF" if ticker in _etfs() else "INDEX" if ticker in MACRO else "EQUITY"
+    qt = "CRYPTOCURRENCY" if ticker.endswith("-USD") else "ETF" if ticker in _etfs() or ticker in CORE_FUNDS else "INDEX" if ticker in MACRO else "EQUITY"
     d = {k: None for k in INFO_KEYS}
     d.update({"longName": name_of(ticker), "quoteType": qt, "currency": currency_guess(ticker),
               "fiftyTwoWeekHigh": float(h["High"].iloc[-252:].max()), "fiftyTwoWeekLow": float(h["Low"].iloc[-252:].min()),

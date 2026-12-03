@@ -527,11 +527,23 @@ async function loadFirstFund(show_) {
   const d = await api("/api/first-funds").catch(() => null);
   if (!d) { $("#firstFund").classList.add("hidden"); return; }
   $("#firstFundBody").innerHTML = `<p class="ff-why">A world fund buys a small piece of thousands of companies at once, so no single company can sink you. Its price still falls in bad years: in 2008 world shares lost about half. Only use money you won't need for many years.</p>
-    <div class="tablewrap"><table><thead><tr><th>Fund</th><th>What it holds</th><th>Traded in</th><th class="num">Cost a year</th><th class="num">On 1,000</th><th>Based in</th></tr></thead><tbody>
-    ${d.funds.map((f) => `<tr class="click" data-stock="${esc(f.ticker)}" tabindex="0"><td><b>${esc(f.ticker)}</b></td><td class="ff-holds">${esc(f.holds)}</td><td>${esc(f.currency)}</td><td class="num">${pct(f.cost, 2, false)}</td><td class="num">${num(f.cost * 1000, 2)}</td><td>${esc(f.base)}</td></tr>`).join("")}</tbody></table></div>
+    <div class="tablewrap"><table><thead><tr><th>Fund</th><th>What it holds</th><th>Traded in</th><th class="num">Cost a year</th><th class="num">On 1,000</th><th>Based in</th><th></th></tr></thead><tbody>
+    ${d.funds.map((f) => `<tr class="click" data-stock="${esc(f.ticker)}" tabindex="0"><td><b>${esc(f.ticker)}</b></td><td class="ff-holds">${esc(f.holds)}</td><td>${esc(f.currency)}</td><td class="num">${pct(f.cost, 2, false)}</td><td class="num">${num(f.cost * 1000, 2)}</td><td>${esc(f.base)}</td><td><button type="button" class="btn ghost sm" data-ff="${esc(f.ticker)}">Use this one</button></td></tr>`).join("")}</tbody></table></div>
     <ol class="ff-steps"><li><b>Pick one.</b> One is enough. Choose one traded in a currency your broker handles cheaply.</li><li><b>Check the country.</b> US-based funds can mean extra US taxes if you live outside the US. Irish-based ones usually avoid most of them.</li><li><b>Buy it at your broker,</b> then record it here.</li></ol>
     <div class="form-row"><a class="btn" href="#portfolio/invest">Plan my first order</a><a class="btn ghost" href="#portfolio/records">I've bought one: record it</a></div>
     <p class="muted sm">Costs checked ${esc(d.checked)}; confirm on the fund's own page before buying.</p>`;
+  $$("[data-ff]").forEach((btn) => { btn.onclick = () => {
+    $("#investSum").innerHTML = "";
+    location.hash = "#portfolio/invest";
+    let tries = 0;
+    const when = setInterval(() => {  // once the page has loaded the amount (loading it clears earlier choices)
+      if (!$("#investSum").children.length && ++tries < 60) return;
+      clearInterval(when);
+      ordPicks = { ETFs: btn.dataset.ff };
+      $("#ordCard").scrollIntoView({ block: "start" });
+      if (Number($("#ordMoney").value) > 0) prepareOrders(); else { toast(`${btn.dataset.ff} chosen. Enter the amount to invest, then Prepare orders.`, 6000); $("#ordMoney").focus(); }
+    }, 250);
+  }; });
 }
 // A rising fear index isn't good news, and a yield or a currency moving is neither: no green or red that says otherwise
 const tileMove = (t, v, d = 1) => t === "^VIX" ? `<span class="${cls(-v)}">${pct(v, d)}</span>` : /^\^(TNX|TYX|FVX|IRX)$|=X$|^DX-/.test(t) ? `<span>${pct(v, d)}</span>` : cpct(v, d);
@@ -1416,7 +1428,7 @@ const ASK_STEP = {
   pretrade: (a) => `Pre-trade check: ${a.amount} of ${a.ticker}`, search: (a) => `Searched for "${a.text}"`, get_news: (a) => `Read headlines about ${a.ticker}`,
   get_analysts: (a) => `Read analysts' views on ${a.ticker}`, get_ownership: (a) => `Looked at who owns ${a.ticker}`, get_earnings: (a) => `Checked ${a.ticker}'s earnings`, get_dividends: (a) => `Read ${a.ticker}'s dividend history`,
   get_price_history: (a) => `Looked at ${a.ticker} from ${a.start} to ${a.end || "today"}`, get_fund: (a) => `Looked inside ${a.ticker}`, get_market: () => "Checked the markets",
-  web_search: (a) => `Searched the web: "${a.query}"`,
+  web_search: (a) => `Searched the web: "${a.query}"`, get_stress: () => "Ran the stress test", draft_orders: (a) => `Drafted orders for ${num(a.amount, 0)}`,
 };
 // The pages a web search found, to open and check (Groq's search lists none, and says so)
 function webLinks(s) {
@@ -1428,7 +1440,7 @@ function webLinks(s) {
 function renderAskSetup() {
   const a = state.meta?.aiInfo;
   requestAnimationFrame(() => $("#askInput").focus({ preventScroll: true }));  // ready to type, as in a chat
-  if (!a?.on) $("#askStatus").textContent = a?.problem ? `AI isn't set up: ${a.problem}` : "Ask needs an AI provider. Set AI_PROVIDER in .env (see .env.example), then restart the app.";
+  if (!a?.on) $("#askStatus").textContent = a?.problem ? `AI isn't set up: ${a.problem}` : "The AI is off, so it can't answer yet. For what to do this month, see the first card on the Dashboard. (To turn it on: AI_PROVIDER in .env.)";
   // Where the question and what Ask looks up go, said before the first question
   const hidden = !!state.meta?.settings?.ai_privacy;
   $("#askWhere").innerHTML = !a?.on ? "" : `Your question and what Ask looks up for it go to <b>${esc(a.model)}</b> on ${esc(a.server)}. `
@@ -1746,7 +1758,8 @@ async function loadOpportunities(force) {
   const inZone = d.map.filter((r) => r.f_value >= R.zone && r.f_momentum >= R.zone);
   oppMapChart("oppMap", d.map, R.zone, false);
   $("#oppMapNote").textContent = `${inZone.length} of ${d.map.length} stocks are cheap and rising`;
-  $("#oppMapHelp").textContent = `Only the stocks with a value and a momentum score both ${R.zone} or more: cheap and with a rising price. Further right is cheaper, higher has a stronger trend, and the colour is the overall score. The table below lists every stock. Ctrl + scroll zooms in; drag to move around, double-click to see it all.`;
+  const touch = matchMedia("(hover: none)").matches;
+  $("#oppMapHelp").textContent = `Only the stocks with a value and a momentum score both ${R.zone} or more: cheap and with a rising price. Further right is cheaper, higher has a stronger trend, and the colour is the overall score. The table below lists every stock. ${touch ? "Tap a dot to see it, tap again to open it." : "Ctrl + scroll zooms in; drag to move around, double-click to see it all."}`;
   oppTable(d);
 }
 // The table under the map: every scored stock in one place, best overall score first, in views that match the rules
@@ -1779,7 +1792,7 @@ function oppTable(d) {
   const chip = (x) => (isNum(x) ? `<span class="fchip" style="color:${scoreColor(x)};background:${scoreColor(x)}24">${num(x, 0)}</span>` : `<span class="muted">—</span>`);
   const head = (label, tip) => `${label} ${infoIcon(tip)}`;
   const cols = [
-    { k: "rank", label: head("Rank", "Its place among every stock scored, by overall score (1 is the best)."), num: 1, fmt: (x) => `<span class="muted">${x}</span>` },
+    { k: "rank", label: head("Rank", "Its place among every stock scored, by overall score (1 is the highest; it says nothing about what the price will do)."), num: 1, fmt: (x) => `<span class="muted">${x}</span>` },
     { k: "ticker", label: "Stock", fmt: symCell },
     ...(innerWidth <= 700 ? [] : [{ k: "sector", label: "Sector", fmt: (x) => `<span class="sm">${esc(x || "—")}</span>` }]),
     { k: "composite", label: head("Overall score", "The five factor scores combined with your weights from Settings, 0 to 100. 70+ is Strong, 58+ Favorable, 45+ Neutral, 35+ Caution, below that Weak. It rates today's figures, not future prices."), num: 1,
@@ -2717,6 +2730,21 @@ async function loadStress() {
     "Past falls aren't a forecast: the next one will differ in size, length and what falls most. Each window runs from 45 days before the world market's peak to 45 days after its low.",
   ].filter(Boolean).join(" ");
 }
+// Every listed dividend at once: untick any, say what tax was kept, and all are saved or none
+function recordAllDividends(rows) {
+  modal(`<h3>Record ${rows.length} dividends</h3><p class="muted sm">Saved with Yahoo's amounts and ex-dividend dates, which can differ a little from what your broker paid. You can edit each one later.</p>
+    <form><label>Tax kept before you were paid (%) <input type="number" name="tax" min="0" max="60" step="0.1" value="0"></label>
+    <div class="tablewrap div-all"><table><tbody>${rows.map((r, i) => `<tr><td><input type="checkbox" name="d${i}" checked aria-label="Record this dividend"></td><td><b>${esc(r.ticker)}</b></td><td>${esc(r.exDate)}</td><td class="num">${money(r.gross, r.currency)}</td></tr>`).join("")}</tbody></table></div>
+    <div class="modal-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Record them</button></div></form>`,
+  async (f) => {
+    const tax = Math.min(60, Math.max(0, Number(f.get("tax") || 0))) / 100, picked = rows.filter((_, i) => f.get(`d${i}`));
+    if (!picked.length) throw new Error("Tick at least one.");
+    const n = (x) => x.toFixed(6).replace(/\.?0+$/, "");
+    const text = picked.map((r) => [r.ticker, "", n(r.gross * (1 - tax)), r.exDate, "dividend", "from Yahoo's list", tax ? n(r.gross * tax) : ""].join(",")).join("\n");
+    const got = await api("/api/transactions/import", { method: "POST", body: { text } });
+    toast(`Recorded ${got.added} dividends`); loadPortfolio();
+  });
+}
 async function loadDivMiss() {
   let rows;
   try { rows = await api("/api/dividends/unrecorded"); } catch { rows = []; }
@@ -2728,6 +2756,8 @@ async function loadDivMiss() {
     { k: "gross", label: "Before tax", num: true, fmt: (v, r) => money(v, r.currency) },
     { k: "i", label: "", fmt: (_, r) => `<button type="button" class="btn ghost sm" data-divrec="${rows.indexOf(r)}">Record</button>` },
   ], rows);
+  $("#divAll").classList.toggle("hidden", rows.length < 2);
+  $("#divAll").onclick = () => recordAllDividends(rows);
   $$("[data-divrec]").forEach((btn) => btn.onclick = () => {
     const r = rows[+btn.dataset.divrec];
     $("#hKind").value = "dividend"; $("#hTicker").value = r.ticker; $("#hTicker").onchange();

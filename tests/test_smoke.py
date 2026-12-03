@@ -6462,6 +6462,11 @@ def test_ask_after_second_user_test():
         llm.close()
 
 
+def test_a_bare_symbol_names_the_listed_one():
+    from backend import main
+    assert "VWCE.DE" in main._did_you_mean("VWCE") and main._did_you_mean("AAPL") == [] and main._did_you_mean("ZZZZ") == []
+
+
 def test_orders_respect_the_cap_and_the_fees():
     """New money never takes one holding (broad index funds apart) above the cap: what it can't take goes to the core
     fund, said so. Each order shows its fee; one whose fee would be too big a share of it is left for next month."""
