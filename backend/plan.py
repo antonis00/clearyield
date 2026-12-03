@@ -61,12 +61,15 @@ def summary(settings, today=None, with_orders=True):
     out = {"base": base, "monthly": monthly, "goal": goal, "by": by, "expected": expected, "inflation": inflation,
            "total": s.get("total") or 0.0, "month": today.strftime("%B %Y"), "set": bool(monthly or goal)}
     net, trades = _month_flows(db.q("SELECT * FROM transactions"), base, today)
-    left = max(0.0, monthly - net)
-    out["thisMonth"] = {"invested": net, "trades": trades, "left": left, "orders": [], "notes": [], "empty": []}
+    reserved = orders.reserved(settings, base)  # approved buys not yet done: spoken for, so never offered twice
+    left = max(0.0, monthly - net - reserved)
+    out["thisMonth"] = {"invested": net, "trades": trades, "left": left, "reserved": reserved, "orders": [], "notes": [], "empty": []}
     # The cash at your broker, when you record deposits: the Invest card offers it as the amount to invest
     from . import cash
     try:
         out["cash"] = cash.balance(base)
+        if out["cash"]:
+            out["cash"]["free"] = out["cash"]["balance"] - reserved
     except data.DataError:
         out["cash"] = None
     if with_orders and left > 0 and s.get("positions"):

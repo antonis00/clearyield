@@ -155,6 +155,10 @@ Seven reviewers (security, architecture, product, finance, UI/UX, data science, 
 - **UI:** menu links are real links (keyboard, new tab, `aria-current`), rows that open a stock take Enter, a focus outline everywhere, Light theme colours pass AA contrast, field edges (`--field-line`) and placeholders are visible, the score dial is a ring, grids keep two columns down to 700 px, caveats have neutral bullets, charts have names for screen readers, Portfolio's ten figures sit in two even rows.
 - **Done after the review (Nov 2026):** placeholder trades set to each day's close; VWCE.DE's cost 0.19%; the risk-free rate 2% (the euro's); the dividends not recorded card; Your plan (`plan.py`); momentum in dollars; DCF rates by currency.
 
+## User testing (Dec 2026)
+Four testers (a beginner, a monthly investor, a phone user, a sceptic) used the app; fixed in order, and kept fixed:
+- **Safe money:** approved buys not yet done are `orders.reserved()`, taken off the plan's `left` and the cash's `free`, so they're never offered twice; the amount box follows them until you type your own (`dataset.auto`). Pages send `check: true` when recording, pasting or approving: the reply's `ask` lists what to confirm (an identical trade, a price far from that day's range, more than the free cash, an order like one waiting) and nothing is saved until it's sent again without. Commas in number boxes are decimal points (`beforeinput`/`paste` in app.js; `1,000` is asked for again). Default targets (Stocks 20, ETFs 80, Crypto 0) agree with the 80% core target, and a clash shows in the order draft with "Match them". Checked in `test_money_is_not_spent_or_recorded_twice` and the walk.
+
 ## Status
 - Every feature passes `tests/test_smoke.py` (demo mode), the browser checks and both walks, and the live values match a raw-Yahoo calculation in `tests/check_live.py`.
 

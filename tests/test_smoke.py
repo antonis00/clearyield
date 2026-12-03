@@ -6052,6 +6052,41 @@ def test_cash_at_the_broker():
     _reset()
 
 
+def test_money_is_not_spent_or_recorded_twice():
+    """Approved buys are taken off what's left to invest, and approving beyond the cash or twice is asked about; an
+    identical trade and a pasted price far from the market are asked about before anything is saved."""
+    import datetime as dt
+
+    from backend import data, db
+    _reset()
+    with TestClient(app) as c:
+        close = data.history("SPY", "1y")["Close"]
+        px, day, today = float(close.iloc[-1]), close.index[-1].strftime("%Y-%m-%d"), dt.date.today().isoformat()
+        buy = {"ticker": "SPY", "kind": "buy", "date": day, "shares": 1, "price": px, "check": True}
+        assert c.post("/api/transactions", json=buy).json()["id"]
+        assert "already recorded" in c.post("/api/transactions", json=buy).json()["ask"][0] and len(c.get("/api/transactions").json()) == 1
+        assert c.post("/api/transactions", json={**buy, "check": False}).json()["id"], "said yes: saved"
+        r = c.post("/api/transactions/import", json={"text": f"SPY,1,{px / 100},{day}", "check": True}).json()
+        assert r["added"] == 0 and "Check the price" in r["ask"][0] and len(c.get("/api/transactions").json()) == 2
+        assert c.post("/api/transactions/import", json={"text": f"SPY,3,{px},{day}", "check": True}).json()["added"] == 1, "a fair price isn't asked about"
+
+        d = db.DEFAULT_SETTINGS
+        assert d["targets"]["ETFs"] == d["core_target"], "the defaults agree with each other"
+        c.post("/api/settings", json={"base_currency": "USD", "targets": {"ETFs": 100, "Stocks": 0, "Crypto": 0}, "plan": {"monthly": 1000}})
+        c.post("/api/cash", json={"kind": "deposit", "amount": 1000 + (px * 5 if day == today else 0), "currency": "USD", "date": today})
+        order = [{"ticker": "SPY", "side": "buy", "shares": 600 / px, "limitPrice": px}]
+        before = c.get("/api/plan").json()
+        assert c.post("/api/orders", json={"orders": order, "check": True}).json() == {"approved": 1}
+        after = c.get("/api/plan").json()
+        assert abs(after["thisMonth"]["reserved"] - 600) < 0.01 and abs(after["cash"]["free"] - 400) < 0.01, after["cash"]
+        assert abs(before["thisMonth"]["left"] - after["thisMonth"]["left"] - min(600, before["thisMonth"]["left"])) < 0.01
+        r = c.post("/api/orders", json={"orders": order, "check": True}).json()
+        assert r["approved"] == 0 and "already have an approved order" in r["ask"][0] and "400 USD free" in r["ask"][1], r
+        assert len(c.get("/api/orders").json()["open"]) == 1, "nothing was saved by asking"
+        c.post("/api/orders/%d/cancel" % c.get("/api/orders").json()["open"][0]["id"])
+        assert c.get("/api/plan").json()["thisMonth"]["reserved"] == 0
+
+
 def test_orders_respect_the_cap_and_the_fees():
     """New money never takes one holding (broad index funds apart) above the cap: what it can't take goes to the core
     fund, said so. Each order shows its fee; one whose fee would be too big a share of it is left for next month."""

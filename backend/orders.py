@@ -152,6 +152,9 @@ def plan(settings, new_money=0.0, sell=False, fractional=False, picks=None):
     out["pending"] = len(open_orders())
     if out["pending"]:
         out["notes"].append(f"Counts the {out['pending']} approved order{'s' if out['pending'] > 1 else ''} not yet done as if filled at today's price.")
+        waiting = reserved(settings, base)
+        if waiting >= MIN_ORDER and new_money > 0:
+            out["notes"].append(f"Approved orders worth about {waiting:,.0f} {base} are still waiting. This draft spends another {new_money:,.0f} {base} on top of them.")
     total = sum(r["value"] for r in rows)
     if total <= 0:
         out["notes"].append("Nothing would be left held once the approved orders are done.")
@@ -239,7 +242,8 @@ def plan(settings, new_money=0.0, sell=False, fractional=False, picks=None):
                     if part < MIN_ORDER:
                         continue
             reason = (f"{c} {val[c] / total:.1%} of the portfolio, target {tgt[c]:.1%}. "
-                      f"{'Sells' if part < 0 else 'Buys'} {abs(amount):,.0f} {base} of {c}"
+                      f"{'Sells' if part < 0 else 'Puts'} {abs(amount):,.0f} {base} {'of' if part < 0 else 'into'} {c}"
+                      + (f", {abs(part):,.0f} of it here" if abs(abs(amount) - abs(part)) >= MIN_ORDER else "")
                       + (f"; {t} is your choice, since you hold nothing in {c} yet." if not val[c] else
                          f"; {t} is {weights[t] / sum(weights.values()):.0%} of your {c}, so it takes that share." if len(mine) > 1 else "."))
             if part > 0 and not _is_core(row) and row["value"] + planned.get(t, 0.0) + part >= limit - 1e-6:
@@ -329,6 +333,42 @@ def _clean(o):
     if not (math.isfinite(shares) and shares > 0) or not (math.isfinite(price) and price > 0):
         raise OrderError(f"{t}: shares and the limit price must be above zero.")
     return t, side, shares, price, str(o.get("reason") or "")[:500]
+
+
+def reserved(settings, base):
+    """What the approved buys not yet done will take, with their estimated fees, in the base currency: money already
+    spoken for, so it isn't offered again."""
+    total = 0.0
+    for o in open_orders():
+        if o["side"] == "buy":
+            value = o["shares"] * o["limit_price"] * data.fx_rate(o["currency"] or base, base)
+            total += value + fee_of(value, o["currency"], base, settings.get("costs"))
+    return total
+
+
+def concerns(orders, settings):
+    """What to ask about before approving: more than the cash recorded, or an order like one already approved."""
+    from . import cash
+    if not isinstance(orders, list):
+        return []
+    clean, base, out = [_clean(o) for o in orders], settings["base_currency"], []
+    waiting = {(o["ticker"], o["side"]) for o in open_orders()}
+    again = sorted({t for t, side, *_ in clean if (t, side) in waiting})
+    if again:
+        out.append(f"You already have an approved order waiting for {', '.join(again)}.")
+    have = cash.balance(base)
+    if have:
+        def worth(t, shares, price):
+            cur = data.info(t).get("currency") or base
+            v = shares * price * data.fx_rate(cur, base)
+            return v, fee_of(v, cur, base, settings.get("costs"))
+        buys = sum(sum(worth(t, n, px)) for t, side, n, px, _ in clean if side == "buy")
+        sells = sum(v - fee for v, fee in (worth(t, n, px) for t, side, n, px, _ in clean if side == "sell"))
+        free = have["balance"] - reserved(settings, base) + sells
+        if buys > free + max(1.0, 0.005 * buys):
+            out.append(f"These buys come to about {buys:,.0f} {base}, but you have {max(0.0, free):,.0f} {base} free"
+                       f"{' after the orders already approved' if waiting else ''}.")
+    return out
 
 
 def approve(orders):

@@ -862,8 +862,10 @@ def _record(body):
     try:
         if kind == "buy":
             _hist_or_404(t, "1y")
+        if body.get("check") and (ask := _entry_concerns(t, kind, body.get("date", ""), shares, price, amount)):
+            return ok({"id": None, "ask": ask})  # the page asks, then sends it again without `check`
         tid = ledger.add(t, kind, body.get("date", ""), shares, price, amount, body.get("note", ""), withheld)
-        return ok({"id": tid, "warning": _price_warning(t, kind, body.get("date", ""), price)})
+        return ok({"id": tid, "warning": _price_warning(t, kind, body.get("date", ""), price, "Saved, but check")})
     except ledger.LedgerError as e:
         raise HTTPException(400, str(e))
 
@@ -871,7 +873,19 @@ def _record(body):
 PRICE_SLACK = 0.10  # how far outside the day's low-high range a recorded price may be before it's queried
 
 
-def _price_warning(t, kind, date, price):
+def _entry_concerns(t, kind, date, shares, price, amount):
+    """What to ask about before saving a trade: one just like it is recorded already, or its price looks wrong."""
+    out, date = [], str(date or "")
+    same = lambda a, b: (a is None and b is None) or (a is not None and b is not None and abs(a - b) < 1e-9)  # noqa: E731
+    if any(r["ticker"] == t and r["kind"] == kind and (r["date"] or "") == date and same(r["shares"], shares)
+           and same(r["price"], price) and same(r["amount"], amount) for r in ledger.transactions()):
+        out.append(f"You already recorded exactly this {'dividend' if kind == 'dividend' else 'purchase' if kind == 'buy' else 'sale'} of {t}.")
+    if w := _price_warning(t, kind, date, price):
+        out.append(w)
+    return out
+
+
+def _price_warning(t, kind, date, price, lead="Check"):
     """A note when a trade's price is far outside that day's trading range on Yahoo: a typo, pounds for pence, or
     another listing's currency. The trade is saved as entered; a wrong price would skew the gains and the tax figures."""
     if kind not in ("buy", "sell") or not date or not price:
@@ -888,7 +902,7 @@ def _price_warning(t, kind, date, price):
         return None
     cur = data.info(t).get("currency") or ""
     unit = " London prices are in pence (GBp): 1.50 pounds is 150." if cur in data.MINOR_UNITS else ""
-    return (f"Saved, but check the price: {t} traded between {low:,.2f} and {high:,.2f} {cur} on {day.index[-1]:%d %b %Y}, "
+    return (f"{lead} the price: {t} traded between {low:,.2f} and {high:,.2f} {cur} on {day.index[-1]:%d %b %Y}, "
             f"and {price:,.2f} is far outside that.{unit} Yahoo's prices are adjusted for dividends since, so older days read a little lower.")
 
 
@@ -911,6 +925,10 @@ def import_transactions(body: dict = Body(...)):
                 data.history(t, "1y")
             except data.DataError:
                 raise ledger.LedgerError(f"No price data for {t}. Check the symbol.")
+        if body.get("check"):
+            ask = [w for r in rows for w in _entry_concerns(r["ticker"], r["kind"], r["date"], r["shares"], r["price"], r["amount"])]
+            if ask:
+                return ok({"added": 0, "ask": ask})
         return ok({"added": ledger.add_many(rows)})
     except ledger.LedgerError as e:
         raise HTTPException(400, str(e))
@@ -999,6 +1017,8 @@ def orders_list():
 @app.post("/api/orders")
 def orders_approve(body: dict = Body(...)):
     try:
+        if body.get("check") and (ask := orders.concerns(body.get("orders"), db.get_settings())):
+            return ok({"approved": 0, "ask": ask})  # the page asks, then sends them again without `check`
         return ok({"approved": orders.approve(body.get("orders"))})
     except orders.OrderError as e:
         raise HTTPException(400, str(e))

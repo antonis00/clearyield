@@ -373,7 +373,7 @@
         <label id="hWithheldWrap" class="hidden" title="What the paying country kept before the broker paid you, if your statement shows it: the tax year credits it against your own tax"><span id="hWithheldLabel">Tax withheld</span><input type="number" id="hWithheld" step="any" min="0" placeholder="optional"></label>
         <label>Date<input type="date" id="hDate"></label>
         <label class="grow">Note<input id="hNote"></label>
-        <button class="btn" id="btnAddHolding">Record</button>
+        <span id="hTotal" class="h-total" aria-live="polite"></span><button class="btn" id="btnAddHolding">Record</button>
       </div>
       <div id="hHint" class="muted sm"></div>
       <details id="pasteBox"><summary class="muted sm">Paste several at once</summary>

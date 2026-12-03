@@ -613,6 +613,12 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
     && cardsOf.records === "Dividends not recorded,Record a transaction,Transactions,Tax year", JSON.stringify(cardsOf));
   await pfTab("overview");
   await p.click("#pfToRecord");
+  // A comma is a decimal point; one that could mean thousands is asked for again; the total shows before saving
+  const commas = [];
+  for (const t of ["0,3", "1,000", "2.5"]) { await p.fill("#hShares", ""); await p.locator("#hShares").pressSequentially(t); await p.locator("#hShares").blur(); commas.push(await p.inputValue("#hShares")); }
+  await p.fill("#hCost", "100"); const hTot = await txt("#hTotal");
+  expect("portfolio: a comma in a number is a decimal point, never dropped, and the total shows before saving", commas.join("|") === "0.3||2.5" && /2\.5 × .*100.* = .*250/.test(hTot), JSON.stringify({ commas, hTot }));
+  await p.fill("#hShares", ""); await p.fill("#hCost", "");
   await p.waitForFunction(() => document.activeElement?.id === "hTicker", null, { timeout: 5000 }).catch(() => {});
   expect("portfolio: + Record a transaction goes to the form", (await p.evaluate(() => document.activeElement?.id)) === "hTicker");
   expect("portfolio: + Record a transaction opens Records & tax", (await p.evaluate(() => location.hash)) === "#portfolio/records");

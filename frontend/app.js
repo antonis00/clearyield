@@ -24,6 +24,33 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : r.status === 422 ? "Please check the values you entered." : `Request failed (${r.status})`);
   return j;
 }
+// A comma in a number box is a decimal point ("0,3"): Chrome drops it otherwise, and 0,3 shares became 3. One that
+// could mean thousands ("1,000") is asked for again rather than guessed.
+document.addEventListener("beforeinput", (e) => {
+  const el = e.target;
+  if (el?.type !== "number" || !e.data || !e.data.includes(",")) return;
+  e.preventDefault();
+  if (e.data === ",") { el.dataset.comma = "1"; document.execCommand("insertText", false, "."); } else fromPaste(el, e.data);
+});
+document.addEventListener("paste", (e) => {
+  const el = e.target, t = e.clipboardData?.getData("text")?.trim() || "";
+  if (el?.type !== "number" || !/[.,]/.test(t) || !/^[\d.,\s]+$/.test(t)) return;
+  e.preventDefault(); fromPaste(el, t);
+});
+function fromPaste(el, t) {
+  t = t.replace(/\s/g, "");
+  const c = t.lastIndexOf(","), d = t.lastIndexOf("."), only = (ch) => t.split(ch).length === 2;
+  let v = t;
+  if (c >= 0 && d >= 0) v = c > d ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  else if (c >= 0) { if (!only(",") || /^[1-9]\d{0,2},\d{3}$/.test(t)) return unclear(el, t); v = t.replace(",", "."); }
+  el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+function unclear(el, t) { el.value = ""; delete el.dataset.comma; el.dispatchEvent(new Event("input", { bubbles: true })); toast(`${t} isn't clear: type it without the comma, such as 1000 or 1.5`, 7000); }
+document.addEventListener("change", (e) => {
+  const el = e.target;
+  if (el?.dataset?.comma && /^[1-9]\d{0,2}\.\d{3}$/.test(el.value)) unclear(el, el.value.replace(".", ","));
+  else if (el?.dataset) delete el.dataset.comma;
+}, true);
 const isNum = (v) => v !== null && v !== undefined && !Number.isNaN(v);
 const num = (v, d = 2) => (isNum(v) ? Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
 const pct = (v, d = 1, sign = true) => (isNum(v) ? `${sign && v > 0 ? "+" : ""}${(v * 100).toFixed(d)}%` : "—");
@@ -1831,8 +1858,9 @@ async function loadPortfolio() {
   ], p.rebalance, { empty: p.incomplete ? "Withheld until every holding has data." : "Add holdings to see rebalancing suggestions." });
   // New money first: rebalancing by what you add costs nothing; selling has fees and may be taxed
   const nm = p.rebalanceNewMoney;
+  setTimeout(() => { const m = $("#pfMatch"); if (m) m.onclick = () => matchTargets(clash.match); });
   const clash = targetClash(state.meta?.settings?.targets, state.meta?.settings?.core_target);
-  $("#pfRebalNote").innerHTML = (clash ? `<span class="tgt-clash">${esc(clash.text)} <a href="#settings">Line them up in Settings</a>.</span> ` : "") + esc(!p.rebalance.length ? "" : nm === null ? "Something you hold has a 0% target, so only selling would reach the targets. Selling has costs and may be taxed."
+  $("#pfRebalNote").innerHTML = (clash ? `<span class="tgt-clash">${esc(clash.text)} <button type="button" class="btn ghost sm" id="pfMatch">Match them: ${esc(Object.entries(clash.match).map(([k, v]) => `${k} ${v}%`).join(", "))}</button></span> ` : "") + esc(!p.rebalance.length ? "" : nm === null ? "Something you hold has a 0% target, so only selling would reach the targets. Selling has costs and may be taxed."
     : nm < 0.5 ? "On target: nothing to do." : `Without selling anything: about ${money(nm, b, 0)} of new money, split as in the New money column, reaches every target. Selling instead has costs and may be taxed.`);
 }
 // The two kinds of target say the same thing only if what's outside ETFs (stocks, crypto) is about the satellite share
@@ -1911,6 +1939,7 @@ function renderCoreSatellite(p) {
     options: { interaction: { mode: "index", intersect: false }, scales: { x: { ticks: { maxTicksLimit: 6 } } } } });
 }
 // Stocks quoted in a fraction of a currency: prices are in that fraction, dividends in the main currency
+const MINOR = { GBp: 100, GBX: 100, ZAc: 100, ILA: 100, KWF: 1000 };
 const MAIN_UNIT = { GBp: "GBP", GBX: "GBP", ZAc: "ZAR", ILA: "ILS", KWF: "KWD" };
 let formQuote = null;
 $("#hTicker").onchange = async () => {
@@ -1924,12 +1953,20 @@ $("#hTicker").onchange = async () => {
   const pay = MAIN_UNIT[q.currency];
   hint.textContent = `${q.ticker} trades in ${q.currency}${unit}. Latest price ${num(q.price)}.` + (pay ? ` Enter prices in ${q.currency} and dividends in ${pay}, as your broker pays them.` : "");
   $("#hKind").onchange(); // the dividend label names the currency too
+  hTotal();
 };
 $("#btnPaste").onclick = async () => {
+  const btn = $("#btnPaste");
   try {
-    const r = await api("/api/transactions/import", { method: "POST", body: { text: $("#hPaste").value } });
+    btn.disabled = true;
+    const text = $("#hPaste").value;
+    let r = await api("/api/transactions/import", { method: "POST", body: { text, check: true } });
+    if (r.ask) {
+      if (!confirm(`${r.ask.slice(0, 6).join("\n\n")}${r.ask.length > 6 ? `\n\n…and ${r.ask.length - 6} more.` : ""}\n\nNothing is saved yet. Add these lines anyway?`)) return;
+      r = await api("/api/transactions/import", { method: "POST", body: { text } });
+    }
     $("#hPaste").value = ""; toast(`Added ${r.added} transaction${r.added === 1 ? "" : "s"}`); loadPortfolio();
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(e.message); } finally { btn.disabled = false; }
 };
 $("#hKind").onchange = () => {
   const dividend = $("#hKind").value === "dividend";
@@ -1945,12 +1982,23 @@ $("#btnAddHolding").onclick = async () => {
   // A price far from the market is often the wrong unit, such as pounds for a stock quoted in pence
   if (kind !== "dividend" && formQuote && value && (Number(value) > formQuote.price * 5 || Number(value) < formQuote.price / 5)
       && !confirm(`${value} is far from the latest price of ${num(formQuote.price)} ${formQuote.currency}. Save it anyway?`)) return;
+  const btn = $("#btnAddHolding"); btn.disabled = true;  // a double click records it once
   try {
-    const saved = await api("/api/transactions", { method: "POST", body: { ticker: $("#hTicker").value, kind, date: $("#hDate").value, note: $("#hNote").value, ...figures } });
-    if (saved?.warning) setTimeout(() => toast(saved.warning, 9000), 600);  // after the "added" message, and long enough to read
+    const body = { ticker: $("#hTicker").value, kind, date: $("#hDate").value, note: $("#hNote").value, ...figures };
+    let saved = await api("/api/transactions", { method: "POST", body: { ...body, check: true } });
+    if (saved.ask) {
+      if (!confirm(`${saved.ask.join("\n\n")}\n\nNothing is saved yet. Save it anyway?`)) return;
+      saved = await api("/api/transactions", { method: "POST", body });
+    }
     ["#hTicker", "#hShares", "#hCost", "#hDate", "#hNote", "#hWithheld"].forEach((id) => $(id).value = ""); $("#hHint").textContent = ""; formQuote = null; toast("Transaction recorded"); loadPortfolio();
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(e.message); } finally { btn.disabled = false; hTotal(); }
 };
+// What you're about to record, in money, so a slipped decimal shows before it's saved
+function hTotal() {
+  const n = Number($("#hShares").value), p = Number($("#hCost").value), cur = formQuote?.currency;
+  $("#hTotal").textContent = $("#hKind").value === "dividend" || !(n > 0) || !(p > 0) ? "" : `${sharesFmt(n)} × ${cur ? money(p, cur) : num(p)} = ${cur ? money(n * p / (MINOR[cur] || 1), MAIN_UNIT[cur] || cur) : num(n * p)}`;
+}
+["#hShares", "#hCost"].forEach((s) => $(s).addEventListener("input", hTotal));
 
 /* ---------------------------------------------------------------- backtest */
 // One asset, all at once or monthly: whether spreading the money out helped over this history. The timing rules that
@@ -2272,6 +2320,9 @@ async function prepareOrders() {
 }
 function renderDraft() {
   const d = ordDraft, el = $("#ordPlan"), b = d.base;
+  const clash = targetClash(state.meta?.settings?.targets, state.meta?.settings?.core_target);
+  const clashHtml = clash ? `<div class="tgt-clash ord-clash">${esc(clash.text)} <button type="button" class="btn ghost sm ord-match">Match them: ${esc(Object.entries(clash.match).map(([k, v]) => `${k} ${v}%`).join(", "))}</button></div>` : "";
+  const bindClash = () => { const m = $(".ord-match", el); if (m) m.onclick = () => matchTargets(clash.match); };
   const notes = d.notes.map((n) => `<li>${esc(n)}</li>`).join("");
   // A class under target with nothing held: you name what to buy there, then the draft is worked out again
   const picks = (d.empty || []).length ? `<div class="ord-picks">${d.empty.map((e) => `<div class="form-row inline">
@@ -2288,11 +2339,11 @@ function renderDraft() {
     $$(".ord-pick", el).forEach((i) => { i.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } }; });
   };
   if (!d.orders.length) {
-    el.innerHTML = `${picks}<ul class="signals">${notes || "<li>Nothing to do.</li>"}</ul><div class="ord-actions"><button type="button" class="btn ghost ord-discard">Discard</button></div>`;
-    bindPicks(); $(".ord-discard", el).onclick = discardDraft; return;
+    el.innerHTML = `${clashHtml}${picks}<ul class="signals">${notes || "<li>Nothing to do.</li>"}</ul><div class="ord-actions"><button type="button" class="btn ghost ord-discard">Discard</button></div>`;
+    bindPicks(); bindClash(); $(".ord-discard", el).onclick = discardDraft; return;
   }
   const gain = (o) => !o.gain ? "" : `<div class="ord-gain">gain about <span class="${cls(o.gain.amount)}">${priceOf(o.gain.amount, o)}</span>${o.gain.heldOverYear ? ", held over a year" : o.gain.heldOverYear === false ? ", held under a year" : ""}</div>`;
-  el.innerHTML = `<p class="muted sm">${esc(d.rule)} ${infoIcon(ORDER_RULES)}</p>
+  el.innerHTML = `${clashHtml}<p class="muted sm">${esc(d.rule)} ${infoIcon(ORDER_RULES)}</p>
     <div class="tablewrap"><table class="ord-table"><thead><tr><th></th><th>Order</th><th>Ticker</th><th class="num">Shares</th><th class="num">Limit price</th><th class="num">About (${esc(b)})</th><th class="num">Fee</th><th>Why</th></tr></thead><tbody>
     ${d.orders.map((o, i) => `<tr data-i="${i}"><td><input type="checkbox" class="ord-on" name="include-${i}" checked aria-label="Include this order"></td>
       <td><b class="${o.side === "buy" ? "up" : "down"}">${o.side === "buy" ? "Buy" : "Sell"}</b></td>
@@ -2309,7 +2360,14 @@ function renderDraft() {
       <button type="button" class="btn ghost ord-discard">Discard</button><button class="btn" id="ordApprove">Approve ticked orders</button></div>`;
   $("#ordApprove").onclick = approveOrders;
   $(".ord-discard", el).onclick = discardDraft;
-  bindPicks();
+  bindPicks(); bindClash();
+}
+// Both kinds of target made to agree, saved, and whatever is on show worked out again with them
+async function matchTargets(match) {
+  try { state.meta.settings = await api("/api/settings", { method: "POST", body: { targets: match } }); } catch (e) { toast(e.message); return; }
+  const again = !!ordDraft;
+  toast("Targets matched"); await loadPortfolio();
+  if (again) prepareOrders();
 }
 // Back to where you started: the suggestion is dropped (nothing was saved), the amount and switches stay
 function discardDraft() { ordDraft = null; ordPicks = {}; $("#ordPlan").innerHTML = ""; }
@@ -2320,8 +2378,15 @@ async function approveOrders() {
   });
   if (!picked.length) { toast("Tick at least one order to approve."); return; }
   if (!confirm(`Approve ${picked.length} order${picked.length > 1 ? "s" : ""}? Nothing is traded: you place ${picked.length > 1 ? "them" : "it"} at your broker.`)) return;
-  try { await api("/api/orders", { method: "POST", body: { orders: picked } }); } catch (e) { toast(e.message); return; }
-  ordDraft = null; $("#ordPlan").innerHTML = ""; toast("Orders approved"); loadOrders();
+  const btn = $("#ordApprove"); btn.disabled = true;  // a second click can't approve them twice
+  try {
+    const r = await api("/api/orders", { method: "POST", body: { orders: picked, check: true } });
+    if (r.ask) {
+      if (!confirm(`${r.ask.join("\n\n")}\n\nApprove anyway?`)) { btn.disabled = false; return; }
+      await api("/api/orders", { method: "POST", body: { orders: picked } });
+    }
+  } catch (e) { btn.disabled = false; toast(e.message); return; }
+  ordDraft = null; $("#ordPlan").innerHTML = ""; $("#ordMoney").value = ""; toast("Orders approved"); loadOrders(); loadPlan();
 }
 async function loadOrders() {
   const el = $("#ordOpen");
@@ -2344,7 +2409,7 @@ async function loadOrders() {
     btn.onclick = async () => {
       if (!confirm("Cancel this order? Do it at your broker too if you placed it.")) return;
       try { await api(`/api/orders/${btn.dataset.id}/cancel`, { method: "POST" }); } catch (e) { toast(e.message); return; }
-      loadOrders();
+      loadOrders(); loadPlan();
     };
   });
 }
@@ -2428,15 +2493,17 @@ async function loadPlan() {
 // record it), and one click to draft the orders for it
 function renderInvestSum(p) {
   const b = p.base, m = p.thisMonth, c = p.cash;
-  const cashLeft = c && c.balance > 0.5 ? c.balance : 0;
-  const suggest = cashLeft || m.left || 0;
+  const suggest = c ? Math.max(0, c.free) : m.left || 0;  // approved orders waiting are already taken off both
+  const waiting = m.reserved >= 0.5 ? ` · ${money(m.reserved, b, 0)} in approved orders` : "";
   const parts = [];
-  if (p.monthly) parts.push(`<div class="inv-fig"><span class="l">This month's plan</span><span class="v">${money(m.left, b, 0)}</span><span class="s">still to go in of ${money(p.monthly, b, 0)}${m.trades ? ` · ${money(m.invested, b, 0)} in so far` : ""}</span></div>`);
-  if (c) parts.push(`<div class="inv-fig"><span class="l">Cash at your broker ${infoIcon("Your recorded deposits less withdrawals, less what you bought, plus sales and dividends, since the first deposit" + (c.approximate ? "; some at today's exchange rate" : "") + ".")}</span><span class="v ${c.balance < 0 ? "down" : ""}">${money(c.balance, b, 0)}</span><span class="s">${c.balance < -0.5 ? "more bought than recorded: add a deposit" : "to invest"}</span></div>`);
+  if (p.monthly) parts.push(`<div class="inv-fig"><span class="l">This month's plan</span><span class="v">${money(m.left, b, 0)}</span><span class="s">still to go in of ${money(p.monthly, b, 0)}${m.trades ? ` · ${money(m.invested, b, 0)} in so far` : ""}${waiting}</span></div>`);
+  if (c) parts.push(`<div class="inv-fig"><span class="l">Cash at your broker ${infoIcon("Your recorded deposits less withdrawals, less what you bought, plus sales and dividends, since the first deposit" + (c.approximate ? "; some at today's exchange rate" : "") + ".")}</span><span class="v ${c.balance < 0 ? "down" : ""}">${money(c.balance, b, 0)}</span><span class="s">${c.balance < -0.5 ? "more bought than recorded: add a deposit" : m.reserved >= 0.5 ? `${money(c.free, b, 0)} free after approved orders` : "to invest"}</span></div>`);
   if (!parts.length) parts.push(`<p class="muted sm">Set what you invest each month in Your plan, or record a deposit under Cash at your broker: the amount to invest then fills in here.</p>`);
   $("#investSum").innerHTML = `<div class="inv-figs">${parts.join("")}</div>`;
   // The amount to invest starts as what there is: the cash at your broker, or what's left of this month's plan
-  if (!$("#ordMoney").value && suggest >= 1) $("#ordMoney").value = +suggest.toFixed(2);
+  // and follows it, unless you've typed an amount of your own
+  const box = $("#ordMoney");
+  if (document.activeElement !== box && (!box.value || box.value === box.dataset.auto)) { box.value = suggest >= 1 ? +suggest.toFixed(2) : ""; box.dataset.auto = box.value; }
 }
 $("#planForm").onsubmit = async (e) => {
   e.preventDefault();

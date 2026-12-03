@@ -68,7 +68,7 @@ DEFAULT_SETTINGS = {
     "base_currency": "USD",
     "risk_free_rate": 0.04,
     "weights": {"value": 0.2, "quality": 0.2, "growth": 0.2, "momentum": 0.2, "risk": 0.2},
-    "targets": {"Stocks": 65, "ETFs": 30, "Crypto": 5},
+    "targets": {"Stocks": 20, "ETFs": 80, "Crypto": 0},  # in step with core_target: 80% in broad funds
     "benchmark": "SPY",
     "dashboard_tiles": DEFAULT_TILES,
     "custom_tiles": [],  # [{"ticker", "name"}], each checked for price history when added
