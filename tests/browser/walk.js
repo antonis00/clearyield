@@ -1026,7 +1026,7 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   await p.click("#dashOppChart"); await p.waitForTimeout(400);
   expect("dashboard: the opportunity card opens Opportunities", (await p.evaluate(() => location.hash)) === "#opportunities");
   await nav("dashboard"); await p.waitForTimeout(1000);
-  await p.waitForFunction(() => /Value/i.test(document.querySelector("#dashPortfolio").innerText), null, { timeout: SLOW });
+  await p.waitForFunction(() => /Holdings/i.test(document.querySelector("#dashPortfolio").innerText), null, { timeout: SLOW });
   await p.waitForTimeout(4000);
   const gain = await p.evaluate(async () => { const pf = await (await fetch("/api/portfolio")).json(); const k = [...document.querySelectorAll("#dashPortfolio .kpi")].find((x) => /Total gain/i.test(x.innerText)); return { pf: { total: pf.totalGain, parts: pf.pnl + pf.realised + pf.dividends }, text: k?.innerText.replace(/\s+/g, " ") }; });
   expect("dashboard: total gain includes sales and dividends", Math.abs(gain.pf.total - gain.pf.parts) < 1e-6 && /open · .* sold · .* dividends/.test(gain.text || ""), gain.text);
