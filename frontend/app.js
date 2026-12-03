@@ -1177,11 +1177,11 @@ const ALERT_DEFAULTS = { rsi_above: 70, rsi_below: 30, day_move: 5, score_below:
 $("#btnAlert").onclick = () => { modal(`<h3>Alert on ${esc(state.ticker)}</h3><form><div class="form-row">
   <label>Condition<select name="kind">${Object.entries(state.meta.alertKinds).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
   <label>Value<input name="value" type="number" step="any" value="${(state.stock.stats.price * 1.1).toFixed(2)}" required></label></div>
-  <p class="muted sm">The price is ${priceOf(state.stock.stats.price, state.stock.info)} now; the value starts 10% above it.</p>
+  <p class="muted sm">The price is ${priceOf(state.stock.stats.price, state.stock.info)} now; a price alert starts 10% away from it.</p>
   <div class="form-row"><button class="btn">Create</button><button type="button" class="btn ghost" data-close>Cancel</button></div></form>`,
   async (f) => { await api("/api/alerts", { method: "POST", body: { ticker: state.ticker, kind: f.get("kind"), value: f.get("value") } }); toast("Alert created"); });
   const kind = $("#modalCard select[name='kind']");
-  kind.onchange = () => { $("#modalCard input[name='value']").value = ALERT_DEFAULTS[kind.value] ?? state.stock.stats.price.toFixed(2); };
+  kind.onchange = () => { $("#modalCard input[name='value']").value = ALERT_DEFAULTS[kind.value] ?? (state.stock.stats.price * (kind.value === "price_below" ? 0.9 : 1.1)).toFixed(2); };
 };
 $("#btnJournal").onclick = () => { show("journal"); $("#jTicker").value = state.ticker; $("#jPrice").value = state.stock.stats.price.toFixed(2); $("#jThesis").focus(); };
 

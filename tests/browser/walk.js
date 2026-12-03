@@ -666,6 +666,8 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
 
   // ---- Backtest
   await nav("backtest");
+  expect("simulate: opens on the portfolio mix", (await txt("#btMode .on")) === "Portfolio mix");
+  await p.click("#btMode button[data-mode=single]"); await p.waitForTimeout(200);
   // All at once or monthly: the only two choices (the timing rules were removed after the independent review)
   const strats = await p.evaluate(() => [...document.querySelectorAll("#bStrat option")].map((o) => o.value).join(","));
   expect("backtest: only all at once and monthly are offered, monthly first chosen", strats === "buy_hold,dca" && (await p.inputValue("#bStrat")) === "dca" && !(await p.locator("#bParams").count()), strats);
@@ -1079,7 +1081,7 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   expect("dashboard: portfolio snapshot and digest",!/undefined|NaN|\[object/.test(await txt("#view-dashboard")), (await txt("#dashPortfolio")).slice(0, 90));
   await shot("dashboard");
   const wlBtn = p.locator("#watchTable [data-rm]").first();
-  if (await wlBtn.count()) { await p.click("#watchTable thead th:nth-child(2)"); await p.waitForTimeout(150); await p.locator("#watchTable [data-rm]").first().click(); await p.waitForTimeout(1500); expect("dashboard: remove from watchlist after sorting", (await p.locator("#watchTable [data-rm]").count()) === 0); }
+  if (await wlBtn.count()) { await p.click("#watchTable thead th:nth-child(2)"); await p.waitForTimeout(150); const wlBefore = await p.locator("#watchTable [data-rm]").count(); await p.locator("#watchTable [data-rm]").first().click(); await p.waitForFunction((n) => document.querySelectorAll("#watchTable [data-rm]").length !== n, wlBefore, { timeout: SLOW }).catch(() => {}); expect("dashboard: remove from watchlist after sorting", (await p.locator("#watchTable [data-rm]").count()) === 0); }
 
   // ---- Settings
   await nav("settings");

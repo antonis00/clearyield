@@ -155,7 +155,8 @@ const CHECKS = {
     await page.selectOption("#modalCard select[name='kind']", "day_move");
     expect("daily move alert defaults to 5", (await page.inputValue("#modalCard input[name='value']")) === "5");
     await page.selectOption("#modalCard select[name='kind']", "price_below");
-    expect("price alert defaults to the price", (await page.inputValue("#modalCard input[name='value']")) === price);
+    const below = Number(await page.inputValue("#modalCard input[name='value']"));
+    expect("a price alert starts 10% away: above to rise, below to fall", below < Number(price) && Math.abs(below / Number(price) - 0.9 / 1.1) < 0.002, `${price} / ${below}`);
     await page.evaluate(() => document.querySelector("#modal").classList.add("hidden"));
 
     // Failed actions say so
