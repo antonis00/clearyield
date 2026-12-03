@@ -50,6 +50,9 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
     if (JSON.stringify(regions) !== JSON.stringify(["Europe", "Middle East & Africa"])) throw new Error(`live setup: the regions weren't set (${set.status()})`);
   }
   await p.goto(BASE, { waitUntil: "load" }); await p.waitForTimeout(600);
+  // Targets that buy stocks as well as funds (the defaults put 80% in funds), so the orders steps have both
+  await p.evaluate(async () => { await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ targets: { Stocks: 65, ETFs: 30, Crypto: 5 } }) }); });
+  await p.reload({ waitUntil: "load" }); await p.waitForTimeout(600);
   await p.reload(); await p.waitForTimeout(600);
   const meta = await p.evaluate(async () => (await fetch("/api/meta")).json());
   expect(`mode is ${MODE}`, meta.demo === (MODE === "demo"), `base ${meta.settings.base_currency}, AI ${meta.ai}`);

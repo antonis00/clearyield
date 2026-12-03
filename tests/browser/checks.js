@@ -226,6 +226,7 @@ const CHECKS = {
     await page.evaluate(() => { location.hash = "#portfolio/records"; }); await page.waitForTimeout(500);
     await page.waitForFunction(() => document.querySelector("#pfKpis").textContent.trim(), null, { timeout: 60000 });
     expect("an empty portfolio says so instead of showing zeros", /No transactions yet/.test(await page.textContent("#pfKpis")), await page.textContent("#pfKpis"));
+    const yes = (d) => d.accept(); page.on("dialog", yes);  // these made-up prices are asked about, rightly
     const record = async (kind, fields) => {
       await page.selectOption("#hKind", kind);
       for (const [k, v] of Object.entries(fields)) await page.fill(k, v);
@@ -261,6 +262,7 @@ const CHECKS = {
     await page.screenshot({ path: `${OUT}/ledger.png`, fullPage: true });
 
     // Sorting then deleting: refusal for the buy, then the sale, then the buy
+    page.off("dialog", yes);
     const dialogs = (d) => d.accept(); page.on("dialog", dialogs);
     await page.click("#txTable thead th:nth-child(1)"); await page.waitForTimeout(150);
     const del = async (kind) => {
@@ -352,7 +354,7 @@ const CHECKS = {
     await page.click("#btnAddHolding"); await page.waitForTimeout(600);
     expect("a price 100x off is questioned", /far from/.test(asked || ""), asked);
     expect("saying no saves nothing", (await post(page, "/api/transactions", null, "GET")).body.length === 0);
-    await page.fill("#hCost", String(price * 0.9));
+    await page.fill("#hCost", String(price)); await page.fill("#hDate", (await post(page, "/api/stock/AZN.L", null, "GET")).body.stats.asOf);
     await page.click("#btnAddHolding"); await page.waitForTimeout(1500);
     expect("a normal price saves without asking", (await post(page, "/api/transactions", null, "GET")).body.length === 1);
     expect("hint clears with the form", (await page.textContent("#hHint")) === "");
@@ -381,8 +383,10 @@ const CHECKS = {
     await page.fill("#hPaste", "SPY,1,100,2024-06-03\nSPY,abc,100,2024-06-04"); await page.click("#btnPaste"); await page.waitForTimeout(800);
     expect("a bad line is named and nothing is added", /Line 2/.test(await page.textContent("#toast")) && (await post(page, "/api/transactions", null, "GET")).body.length === 0, await page.textContent("#toast"));
     expect("the text stays so you can fix it", /abc/.test(await page.inputValue("#hPaste")));
-    await page.fill("#hPaste", "ticker,shares,price,date,type\nSPY,5,400,2024-06-03\nAAPL,10,150,2024-06-03\nAAPL,2,200,2025-01-02,sell"); await page.click("#btnPaste");
+    await page.fill("#hPaste", "ticker,shares,price,date,type\nSPY,5,400,2024-06-03\nAAPL,10,150,2024-06-03\nAAPL,2,200,2025-01-02,sell");
+    let pasteAsk = ""; page.once("dialog", (d) => { pasteAsk = d.message(); d.accept(); }); await page.click("#btnPaste");
     await page.waitForFunction(() => document.querySelectorAll("#txTable tbody tr").length === 3, null, { timeout: 30000 }).catch(() => {});
+    expect("pasted prices far from that day's are asked about before saving", /Check the price/.test(pasteAsk) && /Nothing is saved yet/.test(pasteAsk), pasteAsk.slice(0, 120));
     expect("pasted transactions are listed", (await page.locator("#txTable tbody tr").count()) === 3, await page.textContent("#toast"));
     expect("box clears", (await page.inputValue("#hPaste")) === "");
     expect("sector chart opens up funds", await page.evaluate(() => state.charts.aSector.data.labels.some((l) => l !== "ETFs")), await page.evaluate(() => state.charts.aSector.data.labels.join(", ")));
