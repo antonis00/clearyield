@@ -309,7 +309,16 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   await p.click("#btnWatch"); await p.waitForTimeout(1200);
   expect("research: add to watchlist", /Watching/.test(await txt("#btnWatch")));
   await p.click("#btnAlert"); await p.waitForTimeout(250);
-  await p.fill("#modalCard input[name='value']", "1"); await p.click("#modalCard form button.btn:not(.ghost)"); await p.waitForTimeout(800);
+  // One that would go off at once is refused and the pop-up stays to be corrected; the value offered is saved
+  const offered_ = await p.inputValue("#modalCard input[name='value']");
+  refusalExpected = /\/api\/alerts$/;
+  await p.fill("#modalCard input[name='value']", "1"); await p.click("#modalCard form button.btn:not(.ghost)"); await p.waitForTimeout(1200);
+  refusalExpected = null;
+  const stays = await p.evaluate(() => !document.querySelector("#modal").classList.contains("hidden"));
+  await p.fill("#modalCard input[name='value']", offered_); await p.click("#modalCard form button.btn:not(.ghost)"); await p.waitForTimeout(1500);
+  expect("research: an alert far from the price is refused and can be corrected", stays && await p.evaluate(() => document.querySelector("#modal").classList.contains("hidden")), offered_);
+  // one that fires, for the digest later on
+  await p.evaluate(async () => { await fetch("/api/alerts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticker: state.ticker, kind: "price_above", value: 1 }) }); });
   await p.click("#btnHold"); await p.waitForTimeout(250);
   await p.fill("#modalCard input[name='shares']", "10"); await p.fill("#modalCard input[name='cost']", "150"); await p.fill("#modalCard input[name='bought']", "2024-06-03");
   await p.click("#modalCard form button.btn:not(.ghost)"); await p.waitForTimeout(1200);
@@ -762,7 +771,9 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   expect("journal: scorecard waits for a day", /check back/.test(await txt("#jScore")));
   dialogAnswer = "learned something"; await p.click("[data-out]"); await p.waitForFunction(() => /learned something/.test(document.querySelector("#journalList").innerText), null, { timeout: 20000 });
   expect("journal: record an outcome", true);
+  refusalExpected = /\/api\/alerts$/;
   await p.fill("#aTicker", "SPY"); await p.selectOption("#aKind", "price_above"); await p.fill("#aValue", "0.01"); await p.click("#btnAlertAdd"); await p.waitForTimeout(1200);
+  refusalExpected = null;
   expect("alerts: one that would go off at once is refused", /already above|too far/.test(await txt("#toast")), await txt("#toast"));
   await p.evaluate(async () => { await fetch("/api/alerts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticker: "SPY", kind: "price_above", value: 0.01 }) }); });
   await nav("dashboard"); await nav("journal"); await p.waitForSelector("#alertTable [data-adel]", { timeout: SLOW });
