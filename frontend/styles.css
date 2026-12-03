@@ -238,7 +238,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: var(--panel2); }
 td .sym { font: 600 13px var(--mono); } td .sub { color: var(--muted); font-size: 11px; display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 
 /* keep Score and Stance on screen: real names and sectors are long */
-#scrTable th, #scrTable td { padding-left: 6px; padding-right: 6px; }
+#scrTable th, #scrTable td { padding-left: 5px; padding-right: 5px; }
 #scrTable td .sub { max-width: 106px; }
 #scrTable .clip { display: block; max-width: 84px; overflow: hidden; text-overflow: ellipsis; }
 #scrTable td:nth-child(2) .clip { max-width: 72px; }
