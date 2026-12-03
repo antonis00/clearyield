@@ -293,9 +293,35 @@ def plan(settings, new_money=0.0, sell=False, fractional=False, picks=None):
     return out
 
 
+def _net_same(out, base, costs):
+    """Never sell and buy the same holding: what others couldn't take (at their cap) goes to the core fund, so when that
+    fund is also being sold, the sale is simply smaller."""
+    for buy in [o for o in out["orders"] if o["side"] == "buy"]:
+        sell = next((o for o in out["orders"] if o["side"] == "sell" and o["ticker"] == buy["ticker"]), None)
+        if not sell:
+            continue
+        big, small = (sell, buy) if sell["shares"] >= buy["shares"] else (buy, sell)
+        out["fees"] -= sell["fee"] + buy["fee"]
+        out["orders"].remove(small)
+        left = round(big["shares"] - small["shares"], 8)
+        if left * big["value"] / big["shares"] < MIN_ORDER:
+            out["orders"].remove(big)
+            out["notes"].append(f"{buy['ticker']} is neither sold nor bought: the other holdings can't take more.")
+            continue
+        big["value"] *= left / big["shares"]
+        big["shares"] = left
+        big["fee"] = fee_of(big["value"], big["currency"], base, costs)
+        out["fees"] += big["fee"]
+        if big["side"] == "sell":
+            big["gain"] = _sale_gain(big["ticker"], left, big["limitPrice"])
+            big["reason"] += f" Only {big['value']:,.0f} {base} of it is sold: the other holdings can't take more."
+            out["notes"].append(f"Not every class reaches its target: the other holdings are at your limit for one holding, so {big['ticker']} is sold by less.")
+
+
 def _join_same(out, base, costs):
     """Two buys of one holding (its class's share, and what others at their cap couldn't take) are one order: one fee."""
     joined = []
+    _net_same(out, base, costs)
     for o in out["orders"]:
         first = next((x for x in joined if x["ticker"] == o["ticker"] and x["side"] == o["side"] == "buy"), None)
         if not first:
@@ -355,14 +381,13 @@ def _clean(o):
 
 
 def reserved(settings, base):
-    """What the approved buys not yet done will take, with their estimated fees, in the base currency: money already
-    spoken for, so it isn't offered again."""
+    """What the approved orders not yet done will take in the base currency, with their estimated fees: buys, less what
+    the approved sales bring in. Money already spoken for, so it isn't offered again."""
     total = 0.0
     for o in open_orders():
-        if o["side"] == "buy":
-            value = o["shares"] * o["limit_price"] * data.fx_rate(o["currency"] or base, base)
-            total += value + fee_of(value, o["currency"], base, settings.get("costs"))
-    return total
+        value = o["shares"] * o["limit_price"] * data.fx_rate(o["currency"] or base, base)
+        total += (value if o["side"] == "buy" else -value) + fee_of(value, o["currency"], base, settings.get("costs"))
+    return max(0.0, total)
 
 
 def concerns(orders, settings):
@@ -504,6 +529,38 @@ def mark_done(oid, shares=None, price=None, date=None, fee=None):
         raise
     db.x("UPDATE orders SET fill_shares=?, fill_price=?, fill_date=?, fee=?, tx_id=? WHERE id=?", (shares, price, date, fee, tx, oid))
     return tx
+
+
+def recorded_already(oid, shares=None):
+    """A trade recorded by hand since this order was approved that looks like its fill: the same ticker and side, and
+    within 2% of the shares. Recording it again would count the purchase twice."""
+    o = _get(oid)
+    want = _num(shares, o["shares"] * split_since(o), "shares")
+    linked = {r["tx_id"] for r in db.q("SELECT tx_id FROM orders WHERE tx_id IS NOT NULL")}
+    return next((r for r in ledger.transactions() if r["ticker"] == o["ticker"] and r["kind"] == o["side"] and r["id"] not in linked
+                 and (r["date"] or "") >= approved_on(o) and abs(r["shares"] - want) <= 0.02 * want), None)
+
+
+def close_recorded(oid, tid):
+    """The order was filled by a trade already in the ledger: close it with that trade, recording nothing new."""
+    o = _get(oid)
+    tx = next((r for r in ledger.transactions() if r["id"] == tid and r["ticker"] == o["ticker"] and r["kind"] == o["side"]), None)
+    if not tx:
+        raise OrderError("That transaction isn't this order's.")
+    if not db.x_count("UPDATE orders SET status='done', closed=?, fill_shares=?, fill_price=?, fill_date=?, fee=0, tx_id=? WHERE id=? AND status='approved'",
+                      (time.time(), tx["shares"], tx["price"], tx["date"], tid, oid)):
+        raise OrderError("This order is already closed.")
+
+
+def keep_rest(oid):
+    """A part of the order filled: the rest stays approved, as its own order. Returns the shares left."""
+    o = _get(oid)
+    left = round(o["shares"] * split_since(o, o["fill_date"]) - (o["fill_shares"] or 0), 8)
+    if o["status"] != "done" or left <= ledger.TINY:
+        return 0.0
+    db.x("INSERT INTO orders (created, ticker, side, shares, limit_price, currency, reason, status) VALUES (?,?,?,?,?,?,?, 'approved')",
+         (time.time(), o["ticker"], o["side"], left, o["limit_price"] / split_since(o, o["fill_date"]), o["currency"], f"The rest of order #{oid}"))
+    return left
 
 
 def cancel(oid):

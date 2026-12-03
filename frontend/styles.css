@@ -768,6 +768,9 @@ nav a:hover .nav-svg .hole, nav a.active .nav-svg .hole, nav a:hover .nav-svg .i
 .rs-group:last-child:nth-child(odd) { grid-column: 1 / -1; }  /* an odd one out spans the row, leaving no hole */
 .h-total { align-self: flex-end; padding-bottom: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ord-clash { margin: 10px 0; }
+.ord-edited .ord-value { color: var(--accent); }
+.muted-more { opacity: 0.55; }
+.month-match { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .peer-low { color: var(--accent); }
 /* This month: the first thing on the dashboard */
 #monthBody { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 12px 32px; align-items: start; }

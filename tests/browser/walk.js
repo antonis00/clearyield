@@ -618,6 +618,9 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   await nav("dashboard"); await p.waitForSelector("#monthBody .month-v", { timeout: SLOW });
   const month = await p.evaluate(() => ({ first: document.querySelector("#view-dashboard > .card").id, text: document.querySelector("#monthBody").innerText.replace(/\s+/g, " "), btns: document.querySelectorAll("#monthBody [data-month]").length }));
   expect("dashboard: This month comes first, says what you have and what to do", month.first === "monthCard" && /You have/.test(month.text) && /to do/i.test(month.text) && !/NaN|undefined/.test(month.text), JSON.stringify(month));
+  // The dashboard and Invest say one amount: both come from the plan's own
+  const one = await p.evaluate(async () => { const [m, pl] = await Promise.all(["/api/month", "/api/plan"].map((u) => fetch(u).then((r) => r.json()))); const t = m.todo.find((x) => x.key === "invest"); return { card: t ? t.amount : 0, invest: pl.suggest }; });
+  expect("dashboard: This month and Invest give the same amount", !one.card || Math.abs(one.card - one.invest) < 0.01, JSON.stringify(one));
   await nav("portfolio"); await p.waitForTimeout(800);
   // Each tab holds its cards: what you hold, then investing this month, then how it went, then the records
   const cardsOf = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll("#view-portfolio .pf-panel")].map((el) =>

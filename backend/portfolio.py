@@ -235,6 +235,11 @@ def _same_money(flows, bench_t, base):
     return {"value": units * float(px.iloc[-1]), "ticker": bench_t}
 
 
+def _cents(x):
+    """Under half a cent is nothing: a gain of -0.0000017 showed as a red "-€0"."""
+    return 0.0 if x is not None and abs(x) < 0.005 else x
+
+
 def _day_pnl(lots, day, price, prev, fx, prev_fx):
     """The latest session's change on what was held for it: shares bought that day count from what was paid, and
     shares bought after it not at all (a purchase today used to be credited with yesterday's rise)."""
@@ -478,14 +483,14 @@ def summary(settings, extra=None):
     fund_costs = _fund_costs(rows, total)
     return {
         "base": base, "positions": sorted(rows, key=lambda r: -r["value"]), "total": total, "cost": total_cost,
-        "pnl": total - total_cost, "pnlPct": (total / total_cost - 1) if total_cost else None,
+        "pnl": _cents(total - total_cost), "pnlPct": (total / total_cost - 1) if total_cost else None,
         # The latest day of each holding, which on a weekend is Friday for stocks but Sunday for crypto
-        "dayPnl": sum(r["dayPnl"] for r in rows), "dayFrom": min((r["asOf"] for r in rows), default=None),
+        "dayPnl": _cents(sum(r["dayPnl"] for r in rows)), "dayFrom": min((r["asOf"] for r in rows), default=None),
         "dayTo": max((r["asOf"] for r in rows), default=None), "allocation": allocation, "performance": perf, "risk": risk,
         "warnings": warnings, "rebalance": rebalance, "rebalanceNewMoney": new_money, "coreSatellite": core_satellite, "annualIncome": income, "fundCosts": fund_costs, "errors": errors,
         "incomplete": incomplete, "missing": missing, "_series": series,
         "sameMoney": _same_money(flows, bench_t, base) if flows and not incomplete else None,
-        "realised": realised_total, "dividends": dividends_total, "totalGain": total - total_cost + realised_total + dividends_total,
+        "realised": realised_total, "dividends": dividends_total, "totalGain": _cents(total - total_cost + realised_total + dividends_total),
         "xirr": annual, "xirrWhy": annual_why, "closed": closed,
         # What you've gained against what you put in (every purchase, at its date's rate), not annualised
         "returnSoFar": (total - total_cost + realised_total + dividends_total) / invested if (invested := -sum(a for _, a in flows if a < 0)) else None,

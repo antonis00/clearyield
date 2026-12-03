@@ -13,18 +13,25 @@ CAVEAT = ("Possible futures of what you hold today, drawn from its own history w
 
 
 def _month_flows(rows, base, today):
-    """Money put in this calendar month in the base currency: purchases less sales, each at today's rate."""
+    """New money put in this calendar month in the base currency, each trade at today's rate: purchases, except what a
+    sale earlier in the month paid for. A sale isn't money taken back from the plan (it used to raise what was "still
+    to go in" above the plan itself)."""
     start = today.replace(day=1).isoformat()
-    net, trades = 0.0, 0
-    for r in rows:
+    put_in, from_sales, trades = 0.0, 0.0, 0
+    for r in sorted(rows, key=lambda r: (r.get("date") or "", r.get("id") or 0)):
         if r.get("kind") not in ("buy", "sell") or not r.get("date") or r["date"] < start or r["date"] > today.isoformat():
             continue
         cur = data.info(r["ticker"]).get("currency") or base
         major, divisor = data.MINOR_UNITS.get(cur, (cur, 1.0))
         amount = r["shares"] * r["price"] / divisor * data.fx_rate(major, base)
-        net += amount if r["kind"] == "buy" else -amount
+        if r["kind"] == "sell":
+            from_sales += amount
+        else:
+            used = min(from_sales, amount)
+            from_sales -= used
+            put_in += amount - used
         trades += 1
-    return net, trades
+    return put_in, trades
 
 
 def needed_monthly(start, goal, years, yearly):
@@ -73,18 +80,22 @@ def this_month(settings, today=None):
         n = len(waiting)
         todo.append({"key": "place", "text": f"Place {'your approved order' if n == 1 else f'your {n} approved orders'} at your broker, then mark {'it' if n == 1 else 'them'} done.",
                      "button": "See orders", "goto": "portfolio/invest"})
-    money = min(m["left"], p["cash"]["free"]) if p["cash"] and p["monthly"] else (p["cash"]["free"] if p["cash"] else m["left"])
-    if money >= max(1.0, 0.005 * p["monthly"]):
-        buy = ", ".join(f"{o['ticker']} ({o['value']:,.0f})" for o in m["orders"][:3]) if abs(money - m["left"]) < 1 else ""
-        todo.append({"key": "invest", "amount": money, "text": f"Invest {money:,.0f} {base}" + (f": {buy}" if buy else "") + ".", "button": "Prepare orders", "goto": "portfolio/invest"})
-    elif p["monthly"] and m["left"] >= max(1.0, 0.005 * p["monthly"]):
-        todo.append({"key": "deposit", "text": f"Pay {m['left']:,.0f} {base} into your broker for this month, and record it under Cash.", "button": "Record cash", "goto": "portfolio/invest"})
+    money = p["suggest"]
+    buys = [f"{o['ticker']} ({o['value']:,.0f})" for o in m["orders"][:3]] + [f"{e['assetClass']} you choose ({e['amount']:,.0f})" for e in m["empty"]]
+    if money >= max(1.0, 0.005 * p["monthly"]) and (buys or not m["notes"]):
+        todo.append({"key": "invest", "amount": money, "text": f"Invest {money:,.0f} {base}" + (f": {', '.join(buys)}" if buys else "") + ".", "button": "Prepare orders", "goto": "portfolio/invest"})
+    elif money >= max(1.0, 0.005 * p["monthly"]):
+        todo.append({"key": "wait", "text": f"Keep the {money:,.0f} {base} for now: {m['notes'][0]}", "button": "See why", "goto": "portfolio/invest"})
+    if p["monthly"] and p["cash"] and m["left"] - money >= max(1.0, 0.005 * p["monthly"]):
+        todo.append({"key": "deposit", "text": f"Pay {m['left'] - money:,.0f} {base} more into your broker for this month, and record it under Cash.", "button": "Record cash", "goto": "portfolio/invest"})
     if not p["monthly"]:
         todo.append({"key": "plan", "text": "Set what you invest each month, and this card tells you what to do with it.", "button": "Set it", "goto": "portfolio/invest"})
     try:
-        n = len(portfolio.unrecorded_dividends())
-    except data.DataError:
-        n = 0
+        missing = portfolio.unrecorded_dividends()
+        out["missingDividends"] = sum(d["gross"] * data.fx_rate(d["currency"], base) for d in missing)
+    except (data.DataError, KeyError):
+        missing, out["missingDividends"] = [], 0.0
+    n = len(missing)
     if n:
         todo.append({"key": "dividends", "text": f"{n} dividend{'s' if n > 1 else ''} to record.", "button": "Record", "goto": "portfolio/records"})
     return out
@@ -112,9 +123,11 @@ def summary(settings, today=None, with_orders=True):
             out["cash"]["free"] = out["cash"]["balance"] - reserved
     except data.DataError:
         out["cash"] = None
-    if with_orders and left > 0:
+    # One amount to invest, the same on the dashboard and in Invest: the cash there is, else what's left of the month
+    out["suggest"] = max(0.0, out["cash"]["free"]) if out["cash"] else left
+    if with_orders and out["suggest"] >= 1:
         try:
-            d = orders.plan(settings, new_money=left, fractional=True)
+            d = orders.plan(settings, new_money=out["suggest"], fractional=True)
             out["thisMonth"].update(orders=[{k: o.get(k) for k in ("ticker", "name", "assetClass", "shares", "value", "currency")} for o in d["orders"]],
                                     notes=d["notes"], empty=d.get("empty") or [])
         except orders.OrderError as e:
@@ -135,7 +148,7 @@ def goal_check(s, base, monthly, goal, by, expected, inflation, today):
         return {"error": "The goal's date has passed: set a later one."}
     total = s.get("total") or 0.0
     real = (1 + expected) / (1 + inflation) - 1
-    out = {"years": years, "needed": needed_monthly(total, goal, years, real), "realYearly": real, "caveat": CAVEAT, "cashCounted": s.get("cashCounted") or 0.0}
+    out = {"years": years, "needed": needed_monthly(total, goal * (1 + inflation) ** years, years, expected), "realYearly": real, "caveat": CAVEAT, "cashCounted": s.get("cashCounted") or 0.0}
     mix = _mix(s)
     if not mix or total <= 0:
         out["note"] = "Record what you hold for the chance of reaching it; until then only the monthly amount is worked out."

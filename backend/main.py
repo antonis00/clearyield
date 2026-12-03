@@ -885,7 +885,10 @@ def _record(body):
         if body.get("check") and (ask := _entry_concerns(t, kind, body.get("date", ""), shares, price, amount)):
             return ok({"id": None, "ask": ask})  # the page asks, then sends it again without `check`
         if kind != "dividend" and body.get("fee") not in (None, "", 0):
-            price = _with_fee(t, kind, shares, price, _number(body, "fee"))
+            fee = _number(body, "fee")
+            price = _with_fee(t, kind, shares, price, fee)
+            if fee:
+                body = {**body, "note": f"{body.get('note') or ''} (fee {fee:g} included in the price)".strip()}
         tid = ledger.add(t, kind, body.get("date", ""), shares, price, amount, body.get("note", ""), withheld)
         return ok({"id": tid, "warning": _price_warning(t, kind, body.get("date", ""), price, "Saved, but check")})
     except ledger.LedgerError as e:
@@ -913,9 +916,31 @@ def _entry_concerns(t, kind, date, shares, price, amount, skip=None):
     if any(r["id"] != skip and r["ticker"] == t and r["kind"] == kind and (r["date"] or "") == date and same(r["shares"], shares)
            and same(r["price"], price) and same(r["amount"], amount) for r in ledger.transactions()):
         out.append(f"You already recorded exactly this {'dividend' if kind == 'dividend' else 'purchase' if kind == 'buy' else 'sale'} of {t}.")
+    if price == 0:
+        out.append("The price is 0: save it only if you really got these shares for nothing.")
     if w := _price_warning(t, kind, date, price):
         out.append(w)
+    if skip is None and any(o["ticker"] == t and o["side"] == kind for o in orders.open_orders()):
+        out.append(f"You have an approved order to {kind} {t}. If this is that order, press Cancel, then Done on the order in Invest, so it isn't counted twice.")
+    if w := _no_session(t, kind, date):
+        out.append(w)
     return out
+
+
+def _no_session(t, kind, date):
+    """A note when a trade is dated before the first price there is, or on a day its market was closed."""
+    if kind not in ("buy", "sell") or not date:
+        return None
+    try:
+        h = data.history(t, "max")
+        day, first = pd.Timestamp(date), h.index[0]
+    except (data.DataError, ValueError):
+        return None
+    if day < first:
+        return f"Check the date: prices for {t} start on {first:%d %b %Y}."
+    if day.weekday() >= 5 and day <= h.index[-1] and day not in h.index:
+        return f"Check the date: {day:%d %b %Y} was a {day:%A}, and {t} didn't trade."
+    return None
 
 
 def _price_warning(t, kind, date, price, lead="Check"):
@@ -1041,6 +1066,8 @@ def cash_get():
         bal = cash.balance(base)
     except data.DataError as e:
         raise HTTPException(503, str(e))
+    if bal:
+        bal["reserved"] = orders.reserved(db.get_settings(), base)  # approved orders waiting: spoken for
     return ok({"entries": cash.entries(), "balance": bal, "base": base})
 
 
@@ -1089,7 +1116,13 @@ def orders_approve(body: dict = Body(...)):
 @app.post("/api/orders/{oid}/done")
 def orders_done(oid: int, body: dict = Body(...)):
     try:
-        return ok({"transaction": orders.mark_done(oid, body.get("shares"), body.get("price"), body.get("date"), body.get("fee"))})
+        if body.get("recorded"):  # it's a trade already recorded: nothing new goes into the ledger
+            orders.close_recorded(oid, int(body["recorded"]))
+            return ok({"transaction": int(body["recorded"])})
+        if body.get("check") and (same := orders.recorded_already(oid, body.get("shares"))):
+            return ok({"same": {k: same[k] for k in ("id", "date", "shares", "price")}})
+        tx = orders.mark_done(oid, body.get("shares"), body.get("price"), body.get("date"), body.get("fee"))
+        return ok({"transaction": tx, "left": orders.keep_rest(oid) if body.get("keep_rest") else 0.0})
     except (TypeError, ValueError) as e:  # OrderError and LedgerError are ValueErrors with a message for the user
         msg = str(e)
         raise HTTPException(400, msg if not msg.startswith("could not convert") else "Shares, price and fee must be numbers.")

@@ -2882,7 +2882,7 @@ def test_digest_covers_portfolio_markets_and_headlines():
         _reset()
     texts = [i["text"] for i in items]
     day = [t for t in texts if t.startswith("Your portfolio lost")]
-    assert day and "(-0.30%)" in day[0] and "It's worth €" in day[0], texts
+    assert day and "(-0.30%)" in day[0] and "Your holdings are worth €" in day[0], texts
     # All core is the lower-risk side: no daily line nudging money into single stocks
     assert not any("satellite" in t.lower() for t in texts), texts
     assert any(t.startswith("Nasdaq fell") for t in texts), texts
@@ -6268,6 +6268,75 @@ def test_records_can_be_edited_and_first_fund():
         x = c.get("/api/alerts").json()[0]
         assert x["active"] == 1 and x["triggered"] is None and x["value"] == px * 9, "changed, and on again"
     assert dt is not None
+
+
+def test_second_user_test_money():
+    """A sale isn't money taken out of the plan, the dashboard and Invest give one amount, nothing is sold and bought at
+    once, an order and the same trade recorded by hand count once, and odd entries are asked about."""
+    import datetime as dt
+
+    from backend import data, portfolio
+    _reset()
+    with TestClient(app) as c:
+        close = data.history("SPY", "1y")["Close"]
+        px, day, today = float(close.iloc[-1]), close.index[-1].strftime("%Y-%m-%d"), dt.date.today().isoformat()
+        tx = lambda kind, shares, d=today, **b: c.post("/api/transactions", json={"ticker": "SPY", "kind": kind, "date": d, "shares": shares, "price": px, **b}).json()  # noqa: E731
+        c.post("/api/settings", json={"base_currency": "USD", "targets": {"ETFs": 100, "Stocks": 0, "Crypto": 0}, "plan": {"monthly": 1500}})
+        tx("buy", 300, "2025-06-02")
+        c.post("/api/cash", json={"kind": "deposit", "amount": 1500, "currency": "USD", "date": today})
+        left = lambda: c.get("/api/plan").json()["thisMonth"]["left"]  # noqa: E731
+        tx("buy", 768 / px)
+        assert abs(left() - 732) < 0.01
+        tx("sell", 1213 / px)
+        assert abs(left() - 732) < 0.01, "a sale isn't taken off what went in"
+        tx("buy", 1000 / px)
+        assert abs(left() - 732) < 0.01, "a purchase a sale paid for isn't new money"
+        c.post("/api/cash", json={"kind": "deposit", "amount": 5000, "currency": "USD", "date": today})
+        p, m = c.get("/api/plan").json(), c.get("/api/month").json()
+        inv = next(t for t in m["todo"] if t["key"] == "invest")
+        assert p["suggest"] == inv["amount"] and abs(inv["amount"] - (1500 + 5000 - 768 + 1213 - 1000)) < 0.01, "one amount everywhere"
+
+        # Done on an order already recorded by hand asks, and closes without recording again
+        order = [{"ticker": "SPY", "side": "buy", "shares": 2, "limitPrice": px}]
+        c.post("/api/orders", json={"orders": order})
+        oid = lambda: c.get("/api/orders").json()["open"][0]["id"]  # noqa: E731
+        ask = tx("buy", 2, check=True)["ask"]
+        assert any("approved order" in a for a in ask)
+        tid, n = tx("buy", 2)["id"], len(c.get("/api/transactions").json())
+        r = c.post(f"/api/orders/{oid()}/done", json={"shares": 2, "price": px, "date": today, "check": True}).json()
+        assert r["same"]["id"] == tid and len(c.get("/api/transactions").json()) == n, "asked, nothing recorded"
+        assert c.post(f"/api/orders/{oid()}/done", json={"recorded": tid}).json() == {"transaction": tid}
+        assert not c.get("/api/orders").json()["open"] and len(c.get("/api/transactions").json()) == n
+        c.post("/api/orders", json={"orders": order})
+        assert "same" not in c.post(f"/api/orders/{oid()}/done", json={"shares": 2, "price": px, "date": today, "check": True}).json(), "that trade is already another order's"
+        # A part filled: the rest can stay open
+        c.post("/api/orders", json={"orders": [{**order[0], "shares": 10}]})
+        r = c.post(f"/api/orders/{oid()}/done", json={"shares": 4, "price": px, "date": today, "keep_rest": True}).json()
+        assert r["left"] == 6 and c.get("/api/orders").json()["open"][0]["shares"] == 6
+        c.post(f"/api/orders/{oid()}/cancel")
+        # Approved sales and buys together only reserve what the buys need beyond the sales
+        c.post("/api/orders", json={"orders": [{**order[0], "side": "sell", "shares": 5}, {**order[0], "shares": 5}]})
+        assert c.get("/api/plan").json()["thisMonth"]["reserved"] == 0
+        for o in c.get("/api/orders").json()["open"]:
+            c.post(f"/api/orders/{o['id']}/cancel")
+
+        assert any("price is 0" in a for a in tx("buy", 1, check=True, price=0)["ask"])
+        sunday = dt.date.today() - dt.timedelta(days=dt.date.today().weekday() + 1 + 7)
+        assert any("Sunday" in a for a in tx("buy", 1, sunday.isoformat(), check=True)["ask"])
+        assert any("prices for SPY start" in a for a in tx("buy", 1, "1990-01-02", check=True)["ask"])
+        assert "ask" not in tx("buy", 3.3, day, check=True), "an ordinary trade isn't asked about"
+        fee = tx("buy", 1.7, day, fee=5)["id"]
+        assert "fee 5 included" in next(r for r in c.get("/api/transactions").json() if r["id"] == fee)["note"]
+
+        # Selling to rebalance never sells and buys the same fund
+        c.post("/api/transactions", json={"ticker": "AAPL", "kind": "buy", "date": "2025-06-02", "shares": 30, "price": 299})
+        c.post("/api/settings", json={"targets": {"ETFs": 20, "Stocks": 80, "Crypto": 0}, "max_holding": 10})
+        d = c.post("/api/orders/plan", json={"new_money": 0, "sell": True, "fractional": True}).json()
+        sides = {}
+        for o in d["orders"]:
+            sides.setdefault(o["ticker"], set()).add(o["side"])
+        assert all(len(x) == 1 for x in sides.values()) and d["notes"], d["orders"]
+    assert portfolio._cents(-0.0000017) == 0.0 and portfolio._cents(-0.01) == -0.01 and portfolio._cents(None) is None
 
 
 def test_orders_respect_the_cap_and_the_fees():

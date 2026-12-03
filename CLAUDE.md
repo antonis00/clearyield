@@ -172,6 +172,8 @@ Four testers (a beginner, a monthly investor, a phone user, a sceptic) used the 
 
 - **Calm, not Risk:** the fifth factor is stored as `risk` everywhere (settings, scores, research) but called Calm on the page and to the AI (`factorName`/`factorTitle` in app.js, `scoring.factor_name`), since a high score is the steady side. The Portfolio's Risk card is about risk and keeps its name.
 
+- **Second user test (Dec 2026), money:** `plan._month_flows` counts new money only (a sale isn't taken off, and a purchase a sale paid for isn't new); `plan.suggest` is the one amount on the dashboard and in Invest; `orders._net_same` never sells and buys one holding; `recorded_already`/`close_recorded` let an order be closed with a trade recorded by hand, `keep_rest` keeps the unfilled part open; `_entry_concerns` asks about a price of 0, a date before the first price, a closed market and an open order; a target clash offers both ways out (`clashButtons`) and never adds crypto; while unrecorded dividends could change the answer, the card doesn't say ahead or behind (`missingDividends`); the steady monthly amount is flat payments. Checked in `test_second_user_test_money`.
+
 ## Status
 - Every feature passes `tests/test_smoke.py` (demo mode), the browser checks and both walks, and the live values match a raw-Yahoo calculation in `tests/check_live.py`.
 
