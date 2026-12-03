@@ -6146,6 +6146,9 @@ def test_automatic_updates():
                 self.up = "broken" not in (self.root / "app.py").read_text()
                 return self.up
 
+            def abort(self):
+                self.calls.append("abort")
+
             def install(self):
                 self.calls.append("install")
         os_db = os.environ.pop("CLEARYIELD_DB", None)

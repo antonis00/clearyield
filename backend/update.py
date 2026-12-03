@@ -1,12 +1,15 @@
 """Automatic updates for the computer ClearYield is deployed on:  python -m backend.update --install  (--remove)
+Where the app has another port, or a scheduled task of its own starts it:  --install --port 18001 --task my-task
 
 Every few minutes a scheduled task runs this: it fetches the `live` branch (deploy.py pushes it once the tests pass)
 and, when that's ahead, copies the database, stops the app, moves to the new code, installs changed packages and starts
 it again. A version that doesn't start is undone and not tried again. Only ever fast-forwards, and leaves a copy with
 local changes or commits alone. Standard library only, so a broken package can't break it. Log: data/update.log."""
+import argparse
 import contextlib
 import datetime as dt
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -33,9 +36,10 @@ def setting(root, name, default=""):
 
 
 class Updater:
-    def __init__(self, root=ROOT):
+    def __init__(self, root=ROOT, port=None, task=None):
         self.root = Path(root)
-        self.port = int(os.environ.get("CLEARYIELD_PORT") or 8001)  # as backend.background reads it
+        self.port = int(port or os.environ.get("CLEARYIELD_PORT") or 8001)  # as backend.background reads it
+        self.task, self.started = task, None  # the scheduled task that starts the app, or None: started here
         self.data = self.root / "data"
         self.failed = self.data / "update-failed.txt"
 
@@ -87,19 +91,44 @@ class Updater:
         self._ask("/api/stop", post=True)
         return self._until(False, 30)
 
+    def abort(self):
+        """End a version that started badly, including one that hangs without answering."""
+        if self.answering() and self.stop():
+            return
+        if self.task:
+            with contextlib.suppress(RuntimeError):
+                self.run("schtasks", "/End", "/TN", self.task)
+        elif self.started and os.name == "nt":
+            with contextlib.suppress(RuntimeError):
+                self.run("taskkill", "/F", "/T", "/PID", str(self.started.pid))
+        elif self.started:
+            self.started.kill()
+        time.sleep(3)
+
+    def _start_task(self):
+        # A task still winding down ignores a request to run, so ask again until the app answers
+        for _ in range(6):
+            with contextlib.suppress(RuntimeError):
+                self.run("schtasks", "/Run", "/TN", self.task)
+            if self._until(True, 15):
+                return True
+        return False
+
     def start(self):
+        if self.task:
+            return self._start_task()
         if os.name == "nt":
             w = Path(sys.executable).with_name("pythonw.exe")
             cmd, base = [str(w if w.exists() else sys.executable), "-m", "backend.background"], subprocess.DETACHED_PROCESS
             for flags in (base | subprocess.CREATE_BREAKAWAY_FROM_JOB, base):  # outlives the scheduled task
                 try:
-                    subprocess.Popen(cmd, cwd=self.root, creationflags=flags, close_fds=True)
+                    self.started = subprocess.Popen(cmd, cwd=self.root, creationflags=flags, close_fds=True)
                     break
                 except OSError:
                     continue
         else:
-            subprocess.Popen([sys.executable, "-m", "backend.background"], cwd=self.root, start_new_session=True,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.started = subprocess.Popen([sys.executable, "-m", "backend.background"], cwd=self.root, start_new_session=True,
+                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return self._until(True, 90)
 
     def install(self):
@@ -149,8 +178,7 @@ class Updater:
         except Exception as e:
             self.log(f"Undoing {new[:7]}: {e}")
             self.failed.write_text(new)
-            if self.answering():
-                self.stop()
+            self.abort()
             self.git("reset", "--hard", "-q", old)
             try:
                 if packages:
@@ -163,15 +191,16 @@ class Updater:
         return "updated"
 
 
-def schedule(remove=False):
+def schedule(remove=False, extra=()):
+    extra = "".join(f" {x}" for x in extra)
     if os.name != "nt":
-        raise SystemExit(f"On Linux, add to crontab:  */{EVERY_MINUTES} * * * * cd {ROOT} && {sys.executable} -m backend.update")
+        raise SystemExit(f"On Linux, add to crontab:  */{EVERY_MINUTES} * * * * cd {ROOT} && {sys.executable} -m backend.update{extra}")
     if remove:
         ps = f"Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false"
     else:
         q = lambda v: "'" + str(v).replace("'", "''") + "'"  # noqa: E731
         w = Path(sys.executable).with_name("pythonw.exe")
-        ps = (f"$a = New-ScheduledTaskAction -Execute {q(w if w.exists() else sys.executable)} -Argument '-m backend.update' -WorkingDirectory {q(ROOT)}; "
+        ps = (f"$a = New-ScheduledTaskAction -Execute {q(w if w.exists() else sys.executable)} -Argument {q('-m backend.update' + extra)} -WorkingDirectory {q(ROOT)}; "
               f"$t = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes {EVERY_MINUTES}); "
               "$s = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries "
               "-StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 1); "
@@ -183,9 +212,17 @@ def schedule(remove=False):
 
 
 def main(args):
-    if "--install" in args or "--remove" in args:
-        return schedule("--remove" in args)
-    u = Updater()
+    ap = argparse.ArgumentParser(prog="python -m backend.update", description="Automatic updates for a deployed copy.")
+    ap.add_argument("--install", action="store_true")
+    ap.add_argument("--remove", action="store_true")
+    ap.add_argument("--port", type=int)
+    ap.add_argument("--task")
+    a = ap.parse_args(args)
+    if a.task and not re.fullmatch(r"[\w.-]+", a.task):
+        ap.error("the task's name may have only letters, digits, dots, dashes and underscores")
+    if a.install or a.remove:
+        return schedule(a.remove, [*(["--port", str(a.port)] if a.port else []), *(["--task", a.task] if a.task else [])])
+    u = Updater(port=a.port, task=a.task)
     try:
         result = u.check()
         if sys.stdout:
