@@ -343,7 +343,6 @@ li.t1::before { color: var(--up) !important; } li.t-1::before { color: var(--dow
 .card-h-sub { flex-direction: column; align-items: flex-start; gap: 4px; } /* the subtitle on its own line under the title */
 .opp-map-card .opp-chart { height: 440px; } /* the map has the page's width: taller to match */
 .opp-map-tools { display: flex; align-items: center; gap: 10px; min-height: 32px; } /* as tall with the button as without, so the map doesn't jump: Reset zoom (shown while zoomed in) sits beside the note, off the map */
-#oppMap { touch-action: none; } /* a drag moves the zoomed map, not the page */
 .opp-empty { padding: 30px 0; text-align: center; }
 #dashOpp { cursor: pointer; }
 .opp-dash { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: start; }
@@ -787,4 +786,21 @@ nav a:hover .nav-svg .hole, nav a.active .nav-svg .hole, nav a:hover .nav-svg .i
   .month-do { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
   .month-first { flex-direction: column; align-items: stretch; text-align: left; }
   .month-first .btn { text-align: center; }
+}
+/* A long unbroken word never widens the page */
+.card li, .card p, .digest, #journalList, #scrNote, .ask-thread { overflow-wrap: anywhere; }
+.grid2 > *, .own-grid > * { min-width: 0; }
+#recordCard, #ordCard, #cashCard, #planCard { scroll-margin-top: 96px; }
+/* Fingers: bigger targets, without changing how things look */
+@media (pointer: coarse) {
+  .info { position: relative; }
+  .info::after { content: ""; position: absolute; inset: -13px; }
+  input[type="checkbox"]:not(.switch input) { width: 20px; height: 20px; }
+  .btn.sm, .btn.danger { min-height: 36px; }
+}
+@media (max-width: 700px) {
+  .toast { bottom: 84px; left: 12px; right: 12px; max-width: none; }  /* above the menu */
+  .cmp-box { position: relative; height: 320px; }
+  #pfTable [data-c="shares"], #pfTable [data-k="shares"], #pfTable [data-c="avgCost"], #pfTable [data-k="avgCost"],
+  #watchTable [data-c="rsi"], #watchTable [data-k="rsi"], #watchTable [data-c="ret1y"], #watchTable [data-k="ret1y"] { display: none; }
 }

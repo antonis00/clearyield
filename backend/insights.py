@@ -201,10 +201,81 @@ def _tracked(tickers, kind):
     return job, tick
 
 
-def rows_for(tickers, settings, workers=8, patience=60, kind="scoring", relative=True):
+# ---- the last scores, kept: a long list is shown from them at once and scored again in the background
+KEEP_FRESH = 15 * 60       # older than this, the kept scores are shown and scored again behind the page
+KEEP_FOR = 24 * 3600       # older than this, they're scored again before showing
+KEPT_KINDS = ("screener", "opportunities")
+_refreshing, _keep_lock = set(), threading.Lock()
+
+
+def _keep_key(settings):
+    return "rows:v1:" + json.dumps([sorted((settings.get("weights") or {}).items()), settings.get("score_basis")])
+
+
+def _keep(rows, settings):
+    now = time.time()
+    plain = json.loads(json.dumps([r for r in rows if "error" not in r], default=lambda o: o.item() if hasattr(o, "item") else str(o)))
+    with _keep_lock:
+        kept = db.cache_get(_keep_key(settings), KEEP_FOR) or {}
+        kept.update({r["ticker"]: {**r, "scoredAt": now} for r in plain})
+        db.cache_set(_keep_key(settings), kept)
+
+
+def _refresh_kept(tickers, settings):
+    """Score a long list again in the background, one refresh at a time."""
+    key = _keep_key(settings)
+    with _keep_lock:
+        if key in _refreshing:
+            return
+        _refreshing.add(key)
+
+    def run():
+        try:
+            rows_for(tickers, settings, patience=900, kind="ranks", keep=True)
+        except Exception as e:  # the next page asks again
+            log.warning("refreshing the kept scores failed: %s", e)
+        finally:
+            with _keep_lock:
+                _refreshing.discard(key)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _kept_rows(tickers, settings):
+    """The kept scores for a long list, scoring only those missing; None when too many are. Scored again in the
+    background once they're no longer fresh. Never in demo mode, where scoring takes a moment."""
+    now = time.time()
+    kept = {t: r for t, r in (db.cache_get(_keep_key(settings), 10 * KEEP_FOR) or {}).items() if now - r["scoredAt"] < KEEP_FOR}
+    missing = [t for t in tickers if t not in kept]
+    if len(missing) > len(tickers) / 4:
+        return None
+    if missing:
+        new = rows_for(missing, settings, kind="scoring")
+        _keep(new, settings)
+        kept.update({r["ticker"]: r for r in new})
+    if any(now - kept[t].get("scoredAt", now) > KEEP_FRESH for t in tickers):
+        _refresh_kept(tickers, settings)
+    return [kept[t] for t in tickers]
+
+
+def scored_at(rows):
+    """When the oldest of these scores was worked out, for the page to say; None when all are new."""
+    return min((r["scoredAt"] for r in rows if r.get("scoredAt")), default=None)
+
+
+def rows_for(tickers, settings, workers=8, patience=60, kind="scoring", relative=True, keep=None):
     """Each ticker's quick row. A long list goes in batches, and when Yahoo has just refused for asking too much, the
     next batch waits for the pause to end (up to `patience` seconds in all) rather than asking hundreds more times.
     A long list's progress is kept for `progress()` while it runs, under `kind` (what it's for)."""
+    keep = not data.DEMO and relative and kind in KEPT_KINDS and len(tickers) >= TRACK_FROM if keep is None else keep
+    if keep and kind in KEPT_KINDS and (kept := _kept_rows(tickers, settings)) is not None:
+        return kept
+    rows = _score_rows(tickers, settings, workers, patience, kind, relative)
+    if keep:
+        _keep(rows, settings)
+    return rows
+
+
+def _score_rows(tickers, settings, workers, patience, kind, relative):
     job, tick = _tracked(tickers, kind)
 
     def row(t):
@@ -536,7 +607,7 @@ def opportunities(settings, markets):
     fit = _capped(sorted(fit, key=lambda r: -r["fit"]), OPP_FIT)
     cs = p.get("coreSatellite") or {}
     return {
-        "markets": markets, "scanned": len(rows), "failed": failed, "map": [pick(r) for r in stocks], "top": [pick(r) for r in top],
+        "markets": markets, "scannedAt": scored_at(rows), "scanned": len(rows), "failed": failed, "map": [pick(r) for r in stocks], "top": [pick(r) for r in top],
         "fit": fit, "holdings": sorted(held),
         "fitWeeks": int((total.index[-1] - total.index[0]).days // 7) if total is not None and len(total) > 1 else None,
         "satellite": {"amount": cs.get("amount"), "action": cs.get("action"), "target": cs.get("target"), "core": cs.get("core"), "base": p["base"]} if cs else None,
@@ -645,7 +716,7 @@ def screen(body, settings):
         notes.append(f"The debt limit wasn't applied to {len(debt_skipped)} bank{'s' if len(debt_skipped) > 1 else ''}: debt/equity doesn't measure a bank's risk, since deposits and borrowing are what it lends from.")
     if ranks_pending:
         notes.append("Ranks within each sector are being prepared in the background; they'll show in a minute or two.")
-    return {"rows": out, "failed": failed, "filters": {**f, "markets": markets}, "scanned": len(rows), "notes": notes}
+    return {"rows": out, "failed": failed, "filters": {**f, "markets": markets}, "scannedAt": scored_at(rows), "scanned": len(rows), "notes": notes}
 
 
 def period_stats(close, rf=0.04):
@@ -974,10 +1045,22 @@ def _tile_kind(ticker):
     return "index"
 
 
+def _ahead(fetch, tickers):
+    """Download several at once into the cache, so reading them one by one afterwards is instant."""
+    def one(t):
+        try:
+            fetch(t)
+        except Exception:
+            pass  # reading it again says what went wrong
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        list(ex.map(one, tickers))
+
+
 def market_moves(tiles):
     """Dashboard tiles that moved more than usual for their kind, over the latest day or the past month, each with
     its figures and dates. `tiles` is {ticker: name} for the tiles you show."""
     items = []
+    _ahead(lambda t: data.history(t, "1y"), tiles)
     for t, name in tiles.items():
         try:
             c = data.history(t, "1y")["Close"].dropna()
@@ -1107,6 +1190,7 @@ def recent_headlines(rows, tickers, per_ticker=2):
         return {"tone": 0, "ticker": t, "priority": 7, "kind": "news", "text": text + (f" ({n['publisher']})" if n.get("publisher") else ""),
                 "url": url if url.startswith(("https://", "http://")) else None, "time": when.isoformat()}
     items = []
+    _ahead(data.news, [t for t in tickers if (rows.get(t) or {}).get("assetClass") in ("Stocks", "Crypto")])
     for t in tickers:
         r = rows.get(t)
         if not r or r.get("assetClass") not in ("Stocks", "Crypto"):
@@ -1179,11 +1263,15 @@ def digest(settings, tiles=None):
         threading.Thread(target=lambda: _send_quietly(mailer, fired, settings), daemon=True).start()
     fired = db.q("SELECT * FROM alerts WHERE triggered IS NOT NULL AND dismissed = 0 ORDER BY triggered DESC")
     items = [{"tone": 0, "ticker": a["ticker"], "priority": 0, "text": "Alert: " + a["message"], "alertId": a["id"]} for a in fired] + items
-    for extra in (lambda: portfolio_points(settings), lambda: market_moves(tiles or {}), lambda: recent_headlines(rows, tickers)):
+    def part(extra):
         try:  # one part failing (Yahoo, say) mustn't lose the rest of the digest
-            items += extra()
+            return extra()
         except Exception as e:
             log.warning("digest part failed: %s", e)
+            return []
+    with ThreadPoolExecutor(max_workers=3) as ex:  # side by side: each waits on different downloads
+        for got in ex.map(part, (lambda: portfolio_points(settings), lambda: market_moves(tiles or {}), lambda: recent_headlines(rows, tickers))):
+            items += got
     # A dashboard tile for something you also hold or watch (NVDA moved -4.9%, then "NVIDIA fell 4.9%"): said once
     moved = {i["ticker"] for i in items if i.get("ticker") and " moved " in i.get("text", "")}
     items = [i for i in items if not (i.get("kind") == "market" and i.get("ticker") in moved)]

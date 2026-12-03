@@ -6169,6 +6169,50 @@ def test_this_month_card_says_what_to_do():
         assert len({x["ticker"] for x in o}) == len(o), [x["ticker"] for x in o]
 
 
+def test_last_scores_show_at_once_and_refresh_behind():
+    """A long list is scored once and kept: shown from what's kept at once, scored again in the background when it's
+    not fresh, and before showing when it's a day old. A changed weight or a mostly new list is scored before showing."""
+    import time
+
+    from backend import data, db, insights
+    _reset()
+    db.cache_clear()
+    names, calls = [f"T{i}" for i in range(40)], []
+    real = insights._quick_row, data.DEMO, insights.KEEP_FRESH, insights.KEEP_FOR
+    insights._quick_row = lambda t, s, relative=True: calls.append(t) or {"ticker": t, "composite": float(len(calls))}
+    data.DEMO, st = False, {"weights": {"value": 1.0}, "score_basis": "fixed"}
+
+    def settled():
+        end = time.time() + 10
+        while insights._refreshing and time.time() < end:
+            time.sleep(0.02)
+    try:
+        insights.rows_for(names, st, kind="screener")
+        assert len(calls) == 40
+        rows = insights.rows_for(names, st, kind="opportunities")
+        assert len(calls) == 40 and [r["ticker"] for r in rows] == names and insights.scored_at(rows), "kept for both pages, in order"
+        insights.rows_for([*names, "NEW"], st, kind="screener")
+        assert calls[40:] == ["NEW"], "only what's missing is scored"
+        insights.KEEP_FRESH = -1
+        n = len(calls)
+        old = insights.rows_for(names, st, kind="screener")
+        assert old[0]["composite"] <= 40, "the last ones, at once"
+        settled()
+        assert len(calls) == n + 40, "and scored again behind"
+        insights.KEEP_FRESH, insights.KEEP_FOR = real[2], -1
+        n = len(calls)
+        insights.rows_for(names, st, kind="screener")
+        assert len(calls) == n + 40, "too old to show"
+        insights.KEEP_FOR = real[3]
+        n = len(calls)
+        insights.rows_for(names, {**st, "weights": {"value": 0.5}}, kind="screener")
+        assert len(calls) == n + 40, "other weights, other scores"
+    finally:
+        settled()
+        insights._quick_row, data.DEMO, insights.KEEP_FRESH, insights.KEEP_FOR = real
+        db.cache_clear()
+
+
 def test_orders_respect_the_cap_and_the_fees():
     """New money never takes one holding (broad index funds apart) above the cap: what it can't take goes to the core
     fund, said so. Each order shows its fee; one whose fee would be too big a share of it is left for next month."""

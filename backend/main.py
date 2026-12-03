@@ -190,6 +190,11 @@ async def _warm_loop():
             log.info("background scoring: %d stocks with a sector in %.0f s", len(table), time.time() - started)
         except Exception as e:  # never stop the app over a warm-up
             log.warning("background scoring failed: %s", e)
+        try:  # the same stocks as the pages show them: quick now, since everything was just downloaded
+            st = db.get_settings()
+            await asyncio.to_thread(insights.rows_for, tickers_for(insights.followed(st)), st, 6, 900, "ranks", True, True)
+        except Exception as e:
+            log.warning("keeping the scores failed: %s", e)
         try:  # then the logos not yet saved: the whole list, what you hold and what you watch
             started = time.time()
             mine = list(portfolio.positions()) + [r["ticker"] for r in db.q("SELECT ticker FROM watchlist")]

@@ -18,11 +18,26 @@ Chart.defaults.datasets.line.backgroundColor = (ctx) => ctx.dataset.borderColor;
 async function api(path, opts = {}) {
   const o = { ...opts };
   if (o.body && typeof o.body !== "string") { o.body = JSON.stringify(o.body); o.headers = { "Content-Type": "application/json" }; }
-  const r = await fetch(path, o);
+  let r;
+  try { r = await fetch(path, o); } catch (e) {
+    if (e?.name === "AbortError") throw e;
+    wentOffline();
+    throw new Error("Can't reach ClearYield. Check your connection: this page reloads itself when it's back.");
+  }
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && j.signIn) location.href = "/login"; // the session ended
   if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : r.status === 422 ? "Please check the values you entered." : `Request failed (${r.status})`);
   return j;
+}
+// Lost the app (no network, or it's restarting): ask again every few seconds, and draw the page again once it answers
+let offlineTimer = null;
+function wentOffline() {
+  if (offlineTimer) return;
+  offlineTimer = setInterval(async () => {
+    try { const r = await fetch("/api/meta"); if (!r.ok && r.status !== 401) return; } catch { return; }
+    clearInterval(offlineTimer); offlineTimer = null;
+    toast("Back online"); window.dispatchEvent(new Event("hashchange"));
+  }, 4000);
 }
 // A comma in a number box is a decimal point ("0,3"): Chrome drops it otherwise, and 0,3 shares became 3. One that
 // could mean thousands ("1,000") is asked for again rather than guessed.
@@ -129,7 +144,7 @@ function table(el, cols, rows, { stock, empty = "Nothing here yet.", sort } = {}
     const data = [...rows];
     if (sortK) data.sort((a, b) => { const x = a[sortK], y = b[sortK]; if (x == null) return 1; if (y == null) return -1; return (x > y ? 1 : x < y ? -1 : 0) * dir; });
     el.innerHTML = `<table><thead><tr>${cols.map((c) => `<th class="${c.num ? "num" : ""}" data-k="${c.k}">${c.label}${sortK === c.k ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
-      <tbody>${data.map((r, i) => `<tr class="${stock ? "click" : ""}" data-i="${rows.indexOf(r)}"${stock ? ` data-stock="${esc(stock(r))}" tabindex="0"` : ""}>${cols.map((c) => `<td class="${c.num ? "num" : ""}">${c.fmt ? c.fmt(r[c.k], r) : esc(r[c.k])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      <tbody>${data.map((r, i) => `<tr class="${stock ? "click" : ""}" data-i="${rows.indexOf(r)}"${stock ? ` data-stock="${esc(stock(r))}" tabindex="0"` : ""}>${cols.map((c) => `<td class="${c.num ? "num" : ""}" data-c="${c.k}">${c.fmt ? c.fmt(r[c.k], r) : esc(r[c.k])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     $$("th", el).forEach((th) => th.onclick = (e) => { if (e.target.closest(".info")) return; const k = th.dataset.k; if (sortK === k) dir = -dir; else { sortK = k; dir = -1; } draw(); });
     after();
   };
@@ -171,6 +186,7 @@ const symCell = (v, r) => `<span class="symwrap">${logoOf(v, r.name)}<span><span
 function modal(html, onSubmit) {
   const m = $("#modal"); $("#modalCard").innerHTML = html; m.classList.remove("hidden");
   const close = () => m.classList.add("hidden");
+  m.onkeydown = (e) => { if (e.key === "Escape") close(); };
   m.onclick = (e) => { if (e.target === m) close(); };
   $$("[data-close]", m).forEach((b) => b.onclick = close);
   const f = $("form", m);
@@ -270,7 +286,7 @@ document.addEventListener("click", (e) => {
 // region by region, about how long is left, and when Yahoo has asked for a pause. A quick load (the data already kept)
 // shows only the small spinner: the loader appears once a download is actually under way.
 const DL_TITLE = { screener: "Scanning the stocks", opportunities: "Scoring the stocks", ranks: "Ranking the stocks within their sectors" };
-const DL_NOTE = "The first load of the day downloads every stock in the regions you follow. You can adjust your regions in the Settings page.";
+const DL_NOTE = "The first time downloads every stock in the regions you follow; after that the last results show at once. You can adjust your regions in the Settings page.";
 function dlEta(j, pause) {
   if (pause > 0) return `Yahoo asked for a short pause. Carrying on in ${Math.ceil(pause)} s…`;
   if (j.done >= j.total) return "Finishing…";
@@ -517,7 +533,11 @@ async function loadDashboard() {
   }).catch(() => {});
 
   loadDigest();
-  setTimeout(loadDashOpp, 0);  // after the rest of the dashboard: the first scoring of the day takes a while
+  // Only once it's in sight: it's the last thing on the page, and scoring every stock would slow the rest
+  const oppEl = $("#dashOpp");
+  oppEl._watch?.disconnect();
+  oppEl._watch = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { oppEl._watch.disconnect(); loadDashOpp(); } }, { rootMargin: "300px" });
+  oppEl._watch.observe(oppEl);
   const wt = $("#watchTable");
   if (!wt.innerHTML) loading(wt);
   try {
@@ -982,15 +1002,15 @@ async function loadOwnership(s) {
     [`Insider buys, ${sm.months} months`, `${sm.buys}${sm.buys ? ` · ${money(sm.buyValue, cur, 0)}` : ""}`],
     [`Insider sales, ${sm.months} months`, `${sm.sells}${sm.sells ? ` · ${money(sm.sellValue, cur, 0)}` : ""}`]];
   const trades = o.insiders.slice(0, 12);
-  const holders = (rows, title) => rows.length ? `<h4>${title}</h4><table><tr><th>Holder</th><th class="num">Owns</th><th class="num">Change</th><th>Reported</th></tr>${rows.slice(0, 8).map((h) =>
-    `<tr><td><span class="clip-wide" title="${esc(h.holder)}">${esc(h.holder)}</span></td><td class="num">${pct(h.pct, 2, false)}</td><td class="num">${cpct(h.change)}</td><td class="muted">${esc(h.reported || "")}</td></tr>`).join("")}</table>` : "";
+  const holders = (rows, title) => rows.length ? `<h4>${title}</h4><div class="tablewrap"><table><tr><th>Holder</th><th class="num">Owns</th><th class="num">Change</th><th>Reported</th></tr>${rows.slice(0, 8).map((h) =>
+    `<tr><td><span class="clip-wide" title="${esc(h.holder)}">${esc(h.holder)}</span></td><td class="num">${pct(h.pct, 2, false)}</td><td class="num">${cpct(h.change)}</td><td class="muted">${esc(h.reported || "")}</td></tr>`).join("")}</table></div>` : "";
   el.innerHTML = `<p class="own-head">${esc(sm.headline)} ${infoIcon(OWN_INFO)}</p>
     <div class="kpis">${kpis.map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v sm-v">${v}</div></div>`).join("")}</div>
     <div class="grid2 own-grid">
-      <div>${trades.length ? `<h4>Insider trades, past year</h4><table><tr><th>Date</th><th>Who</th><th>Trade</th><th class="num">Shares</th><th class="num">Value</th></tr>${trades.map((t) => {
+      <div>${trades.length ? `<h4>Insider trades, past year</h4><div class="tablewrap"><table><tr><th>Date</th><th>Who</th><th>Trade</th><th class="num">Shares</th><th class="num">Value</th></tr>${trades.map((t) => {
         const [label, tone] = OWN_KIND[t.kind] || OWN_KIND.other;
         return `<tr><td>${esc(t.date)}</td><td><span class="clip-wide" title="${esc(`${t.insider}, ${t.position}`)}">${esc(t.insider)}</span><span class="sub">${esc(t.position)}</span></td>
-          <td class="${tone}" title="${esc(t.text || "")}">${label}</td><td class="num">${num(t.shares, 0)}</td><td class="num">${isNum(t.value) && t.kind !== "other" ? money(t.value, cur, 0) : "—"}</td></tr>`; }).join("")}</table>`
+          <td class="${tone}" title="${esc(t.text || "")}">${label}</td><td class="num">${num(t.shares, 0)}</td><td class="num">${isNum(t.value) && t.kind !== "other" ? money(t.value, cur, 0) : "—"}</td></tr>`; }).join("")}</table></div>`
         : '<div class="muted">No insider trades reported in the past year.</div>'}</div>
       <div>${holders(o.institutions, "Largest institutions") || '<div class="muted">Yahoo lists no institutions for this company.</div>'}${holders(o.funds, "Largest funds")}</div>
     </div>`;
@@ -1226,13 +1246,13 @@ $("#btnCompare").onclick = async () => {
       },
     };
     // The legend names each one: ticker and company, a long name shortened
-    const legendName = (t) => { const n = info[t]?.name || ""; return n && n !== t ? `${t} · ${n}` : t; };  // the full name: the legend wraps onto more rows
+    const legendName = (t) => { if (innerWidth <= 700) return t; const n = info[t]?.name || ""; return n && n !== t ? `${t} · ${n}` : t; };  // the full name: the legend wraps onto more rows
     mkChart("cmpChart", {
       type: "line", data: { labels: d.dates, datasets: ts.map((t, i) => ({ label: legendName(t), ticker: t, data: d.series[t], borderColor: PALETTE[i % PALETTE.length], borderWidth: 1.6, pointRadius: 0, tension: 0.1, spanGaps: true })) },
-      options: { interaction: { mode: "index", intersect: false }, layout: { padding: { right: labelRoom } },
+      options: { maintainAspectRatio: innerWidth > 700, interaction: { mode: "index", intersect: false }, layout: { padding: { right: innerWidth <= 700 ? 4 : labelRoom } },
         scales: { x: { ticks: { maxTicksLimit: 10 } } },
         plugins: { tooltip: { callbacks: { label: (c) => ` ${c.dataset.ticker}: ${c.parsed.y.toFixed(1)} (${chg(c.parsed.y)})` } } } },
-      plugins: [endLabels],
+      plugins: innerWidth <= 700 ? [] : [endLabels],  // a phone has no room beside the lines: the table below has the figures
     });
     // Which currency the returns are in, said once above the chart and the table
     const inBase = d.mode === "base", ccyNote = inBase ? `In ${d.base}, at each day's exchange rate${d.own.length ? `; ${d.own.join(", ")} in ${d.own.length > 1 ? "their" : "its"} own currency (no rate history)` : ""}.`
@@ -1316,7 +1336,7 @@ async function runScreen(body) {
     const aiOn = state.meta?.aiInfo?.on, top = d.rows.slice(0, 5).map((r) => r.ticker);
     const handoff = aiOn ? [f.ignored?.length && body.query ? '<button class="btn ghost sm" id="scrToAsk" title="Ask can reason about what the filters can\'t express">Ask ClearYieldAI instead</button>' : "",
       d.rows.length ? '<button class="btn ghost sm" id="scrAskAbout" title="Opens Ask with a question about these matches, ready to edit">Ask about these</button>' : ""].join("") : "";
-    $("#scrInfo").innerHTML = `${d.rows.length} matches out of ${d.scanned} scanned. ${kinds}${filterChips(f)}${(d.notes || []).map((n) => `<br>${esc(n)}`).join("")}${f.ignored?.length ? `<br><b>Not understood, so not applied:</b> ${esc(f.ignored.join(", "))}` : ""}${d.failed.length ? ` · No data: ${esc(d.failed.join(", "))}` : ""}${f.sort === "composite" ? "<br>Ranked within each asset class: ETFs and crypto are scored on trend and risk only, so their composite isn't comparable with a stock's." : ""}${handoff ? `<div class="scr-handoff">${handoff}</div>` : ""}`;
+    $("#scrInfo").innerHTML = `${esc(scannedAt(d))}${d.rows.length} matches out of ${d.scanned} scanned. ${kinds}${filterChips(f)}${(d.notes || []).map((n) => `<br>${esc(n)}`).join("")}${f.ignored?.length ? `<br><b>Not understood, so not applied:</b> ${esc(f.ignored.join(", "))}` : ""}${d.failed.length ? ` · No data: ${esc(d.failed.join(", "))}` : ""}${f.sort === "composite" ? "<br>Ranked within each asset class: ETFs and crypto are scored on trend and risk only, so their composite isn't comparable with a stock's." : ""}${handoff ? `<div class="scr-handoff">${handoff}</div>` : ""}`;
     $("#scrToAsk")?.addEventListener("click", () => askWith(body.query, true));
     $("#scrAskAbout")?.addEventListener("click", () => askWith(`Of the Screener's ${d.rows.length} matches${body.query ? ` for "${body.query}"` : ""} (best first: ${top.join(", ")}), which would suit my portfolio best, and why?`));
     table(el, [
@@ -1472,7 +1492,7 @@ async function runAsk() {
     $("#askNew").classList.remove("hidden"); $("#askInput").placeholder = "Ask a follow-up, or start a new conversation";
   } catch (e) {
     // The question stays on the page with what stopped it, plainly, and a way to try again; never a silent reset
-    const why = !e.message || /Failed to fetch|NetworkError|Load failed/i.test(e.message)
+    const why = !e.message || /Failed to fetch|NetworkError|Load failed|Can't reach/i.test(e.message)
       ? "The app didn't answer (it may have restarted, or the connection dropped). Try again." : e.message;
     live.className = "card ask-live ask-failed";
     live.innerHTML = `<div class="ask-q">${esc(q)}</div><div class="ask-error" role="alert">${esc(why)}</div>
@@ -1599,7 +1619,11 @@ function oppMapChart(id, rows, zone, small) {
                      ticks: { display: !small }, afterBuildTicks: marks },
                 y: { min: from, max: MAP_HI, title: { display: true, text: small ? "stronger trend →" : "Momentum score — stronger trend →", font: { size: small ? 10 : 12 } },
                      ticks: { display: !small }, afterBuildTicks: marks } },
-      onClick: small ? undefined : (e, els, c) => { if (c.$dragged) { c.$dragged = false; return; } if (els[0]) openStock(c.data.datasets[0].data[els[0].index].row.ticker); },
+      onClick: small ? undefined : (e, els, c) => { if (c.$dragged) { c.$dragged = false; return; } if (!els[0]) return;
+        // By touch the first tap shows what it is and the second opens it; a mouse has the hover for that
+        const t = c.data.datasets[0].data[els[0].index].row.ticker, touch = e.native?.pointerType === "touch" || matchMedia("(hover: none)").matches;
+        if (touch && c.$tapped !== t) { c.$tapped = t; return; }
+        openStock(t); },
       onHover: (e, els, c) => { if (!c.$drag) e.native.target.style.cursor = els.length || small ? "pointer" : c.$zoomed?.() ? "grab" : "default"; } },
   });
   chart.$lo = from;
@@ -1618,7 +1642,8 @@ function oppZoom(chart, reset) {
     lo = Math.min(Math.max(lo, LO), MAP_HI - span);
     ax(k).min = lo; ax(k).max = lo + span;
   };
-  const redraw = () => { chart.update("none"); reset.classList.toggle("hidden", !zoomed()); };
+  // Not zoomed, a swipe scrolls the page; zoomed, it moves the map
+  const redraw = () => { chart.update("none"); reset.classList.toggle("hidden", !zoomed()); cv.style.touchAction = zoomed() ? "none" : "pan-y"; };
   const all = () => { place("x", LO, MAP_HI); place("y", LO, MAP_HI); redraw(); };
   reset.onclick = all;
   cv.ondblclick = all;
@@ -1652,7 +1677,7 @@ function oppZoom(chart, reset) {
     redraw();
   };
   cv.onpointerup = cv.onpointercancel = () => { chart.$drag = null; cv.style.cursor = zoomed() ? "grab" : "default"; };
-  reset.classList.add("hidden");
+  reset.classList.add("hidden"); cv.style.touchAction = "pan-y";
 }
 
 async function loadOpportunities(force) {
@@ -1669,7 +1694,7 @@ async function loadOpportunities(force) {
   let d;
   try { d = await getOpportunities(force); } catch (e) { status.textContent = e.message; return; } finally { $("#oppRefresh").disabled = false; }
   const R = d.rules, base = d.satellite?.base || state.meta?.settings?.base_currency || "USD";
-  status.textContent = `${d.map.length} stocks scored in ${d.markets.join(", ")}${d.failed.length ? `; no data for ${d.failed.join(", ")}` : ""}.`;
+  status.textContent = `${scannedAt(d)}${d.map.length} stocks scored in ${d.markets.join(", ")}${d.failed.length ? `; no data for ${d.failed.join(", ")}` : ""}.`;
   const inZone = d.map.filter((r) => r.f_value >= R.zone && r.f_momentum >= R.zone);
   oppMapChart("oppMap", d.map, R.zone, false);
   $("#oppMapNote").textContent = `${inZone.length} of ${d.map.length} stocks are cheap and rising`;
@@ -1745,6 +1770,8 @@ function oppSpot(ticker) {
 }
 $("#oppRefresh").onclick = () => loadOpportunities(true);
 // The dashboard's card: the map in small, and the top of the "cheap and rising" corner. Loaded after the rest.
+// Scores kept from a little earlier say so; they're being worked out again behind the page
+const scannedAt = (d) => d.scannedAt && Date.now() / 1000 - d.scannedAt > 900 ? `Scores from ${new Date(d.scannedAt * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}, being updated in the background. ` : "";
 async function loadDashOpp() {
   const list = $("#dashOppList"), wrap = list.parentElement;
   if (!state.opp) { wrap.classList.add("loading"); dlLoader(list, "opportunities", "Scoring the stocks…"); }
@@ -1815,7 +1842,7 @@ async function loadPortfolio() {
     { k: "weight", label: "Weight", num: 1, fmt: (v) => pct(v, 1, false) },
     { k: "bucket", label: "Bucket", fmt: (v, r) => `<button class="btn ghost bucket ${v === "core" ? "core" : "satellite"}" data-bucket="${esc(r.ticker)}" title="${v === r.bucketDefault ? "The default for this holding." : "Chosen by you."} Click to make it ${v === "core" ? "satellite" : "core"}.">${v === "core" ? "Core" : "Satellite"}</button>` },
     { k: "ticker", label: "", fmt: (v) => `<button class="btn danger" data-lots="${esc(v)}">Lots</button>` },
-  ], p.positions, { stock: (r) => r.ticker, empty: "No holdings yet — add one above." })
+  ], p.positions, { stock: (r) => r.ticker, empty: "No holdings yet. Record your first purchase under Records & tax." })
   .afterDraw(() => {
     $$("[data-bucket]", t).forEach((btn) => btn.onclick = async () => {
       const pos = p.positions.find((x) => x.ticker === btn.dataset.bucket);
@@ -3323,7 +3350,7 @@ function renderMarketChoices() {
     else if (view === "portfolio" && $("#view-portfolio").classList.contains("hidden") === false && arg) setPfTab(arg);  // a tab of the page already open
     else show(view === "scorecheck" || (view && document.getElementById(`view-${view}`)) ? (view === "portfolio" && arg ? `portfolio/${arg}` : view) : "dashboard", false);
   };
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", () => { $("#modal").classList.add("hidden"); route(); });  // Back never leaves a pop-up over the next page
   route();
 })();
 // After a restore the page reloads: say where what it replaced was saved
