@@ -6093,6 +6093,92 @@ def test_orders_respect_the_cap_and_the_fees():
     _reset()
 
 
+def test_automatic_updates():
+    """The deployed copy moves to a newer `live`, undoes one that doesn't start (and doesn't retry it), copies the
+    database first, and leaves local changes or commits alone. Real git repositories in a temporary folder."""
+    import pathlib
+    import sqlite3
+    import subprocess
+    import tempfile
+    from contextlib import closing
+
+    from backend.update import Updater
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        tmp = pathlib.Path(tmp)
+        dev, server = tmp / "dev", tmp / "server"
+        ident = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
+        git = lambda at, *a: subprocess.run(["git", *ident, *a], cwd=at, check=True, capture_output=True, text=True).stdout.strip()  # noqa: E731
+
+        def commit(at, name, text):
+            (at / name).write_text(text)
+            git(at, "add", "-A")
+            git(at, "commit", "-qm", text)
+            return git(at, "rev-parse", "HEAD")
+        dev.mkdir()
+        git(dev, "init", "-q", "-b", "live")
+        (dev / ".gitignore").write_text("data/")
+        commit(dev, "app.py", "one")
+        git(tmp, "clone", "-q", "-b", "live", str(dev), str(server))
+        (server / "data").mkdir()
+        with closing(sqlite3.connect(server / "data" / "clearyield.db")) as c:
+            c.execute("CREATE TABLE t (x)")
+            c.execute("INSERT INTO t VALUES (42)")
+            c.commit()
+
+        class Fake(Updater):
+            def __init__(self, root):
+                super().__init__(root)
+                self.up, self.calls, self.stops = True, [], True
+
+            def log(self, text):
+                pass
+
+            def answering(self):
+                return self.up
+
+            def stop(self):
+                self.calls.append("stop")
+                self.up = not self.stops
+                return self.stops
+
+            def start(self):
+                self.calls.append("start")
+                self.up = "broken" not in (self.root / "app.py").read_text()
+                return self.up
+
+            def install(self):
+                self.calls.append("install")
+        os_db = os.environ.pop("CLEARYIELD_DB", None)
+        try:
+            u = Fake(server)
+            assert u.check() == "current" and not u.calls
+            two = commit(dev, "app.py", "two")
+            assert u.check() == "updated" and u.calls == ["stop", "start"] and git(server, "rev-parse", "HEAD") == two
+            with closing(sqlite3.connect(next((server / "data" / "backups" / "before-update").glob("*.db")))) as c:
+                assert c.execute("SELECT x FROM t").fetchone() == (42,)
+            commit(dev, "requirements.txt", "x==1")
+            u.calls.clear()
+            assert u.check() == "updated" and u.calls == ["stop", "install", "start"]
+            good = git(server, "rev-parse", "HEAD")
+            commit(dev, "app.py", "broken")
+            assert u.check() == "undone" and u.up and git(server, "rev-parse", "HEAD") == good
+            assert u.check() == "current", "the same bad version isn't tried again"
+            three = commit(dev, "app.py", "three")
+            u.stops = False
+            assert u.check() == "skipped" and git(server, "rev-parse", "HEAD") == good, "an app that won't stop is left running"
+            u.stops = True
+            (server / "app.py").write_text("my edit")
+            assert u.check() == "skipped" and (server / "app.py").read_text() == "my edit"
+            git(server, "checkout", "-q", "--", "app.py")
+            assert u.check() == "updated" and git(server, "rev-parse", "HEAD") == three
+            commit(server, "mine.py", "mine")
+            commit(dev, "app.py", "four")
+            assert u.check() == "skipped", "its own commits are never overwritten"
+        finally:
+            if os_db is not None:
+                os.environ["CLEARYIELD_DB"] = os_db
+
+
 def test_password_and_private_address():
     """The private address answers only with a password, which then guards everything on every address."""
     from backend import auth
