@@ -6339,6 +6339,31 @@ def test_second_user_test_money():
     assert portfolio._cents(-0.0000017) == 0.0 and portfolio._cents(-0.01) == -0.01 and portfolio._cents(None) is None
 
 
+def test_pages_asking_together_score_once():
+    """Two pages needing the sector table at once wait for one build."""
+    import threading
+
+    from backend import db, insights
+    _reset()
+    db.cache_clear()
+    real, calls = insights.rows_for, []
+
+    def slow(tickers, *a, **k):
+        calls.append(len(tickers))
+        import time
+        time.sleep(0.3)
+        return [{"ticker": t, "assetClass": "Stocks", "sector": "Tech", "region": "Europe"} for t in tickers[:3]]
+    insights.rows_for = slow
+    try:
+        ts = [threading.Thread(target=lambda: insights.peer_table_now({"weights": {}})) for _ in range(4)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        assert len(calls) == 1, calls
+    finally:
+        insights.rows_for = real
+        db.cache_clear()
+
+
 def test_orders_respect_the_cap_and_the_fees():
     """New money never takes one holding (broad index funds apart) above the cap: what it can't take goes to the core
     fund, said so. Each order shows its fee; one whose fee would be too big a share of it is left for next month."""

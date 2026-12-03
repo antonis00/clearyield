@@ -448,12 +448,18 @@ def _peer_key(settings):
 _building, _build_lock = set(), __import__("threading").Lock()
 
 
+_demo_build = threading.Lock()
+
+
 def peer_table_now(settings):
     """The table if it's ready, else None while it's built in the background (one build at a time). A page never
     waits minutes for it: built cold, it downloads every followed stock, which also draws Yahoo's refusals.
     In demo mode it's built at once, since that takes seconds and keeps tests simple."""
-    if data.DEMO or db.cache_get(_peer_key(settings), PEERS_FOR) is not None:
+    if db.cache_get(_peer_key(settings), PEERS_FOR) is not None:
         return peer_table(settings)
+    if data.DEMO:
+        with _demo_build:  # one build: pages asking together used to score every stock once each
+            return peer_table(settings)
     key = _peer_key(settings)
     with _build_lock:
         if key in _building:

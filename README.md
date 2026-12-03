@@ -37,7 +37,7 @@ uvicorn backend.main:app --port 8001
 Optional: copy `.env.example` to `.env` and add an `ANTHROPIC_API_KEY` to turn on AI-written research briefs and smarter plain-language screening. Without a key, the app uses a rule-based brief and a keyword parser.
 
 ### Automatic updates on another computer
-On the computer that runs your copy, in its ClearYield folder: `.venv\Scripts\python -m backend.update --install` (`--remove` turns it off). It follows the `live` branch, copies the database before each update, and undoes a version that doesn't start. From the development computer, `python deploy.py` runs the offline checks, pushes, waits for GitHub's CI to pass on that commit, and only then moves `live` to it. Whoever can push to `live` decides what runs there, so protect that account.
+On the computer that runs your copy, in its ClearYield folder: `.venv\Scripts\python -m backend.update --install` (`--remove` turns it off). It follows the `live` branch, copies the database before each update, and undoes a version that doesn't start. From the development computer, `python deploy.py` pushes, runs the offline checks while GitHub's CI runs the code tests, and moves `live` to your commit only if both pass. Whoever can push to `live` decides what runs there, so protect that account.
 
 ## Features
 

@@ -6,12 +6,14 @@ const [BASE, OUT, MODE] = process.argv.slice(2);
 fs.mkdirSync(OUT, { recursive: true });
 let pass = 0, fail = 0;
 const expect = (name, ok, extra = "") => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"} ${name}${extra !== "" ? " :: " + String(extra).slice(0, 170) : ""}`); };
-const SLOW = 150000;
+const SLOW = process.env.CI ? 400000 : 150000;
+// GitHub's machine is slower: the fixed waits are longer there (GitHub sets CI)
+const slower = (pg) => { if (process.env.CI) { const wait = pg.waitForTimeout.bind(pg); pg.waitForTimeout = (ms) => wait(ms * 2.5); } return pg; };
 
 (async () => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true, bypassCSP: true });  // the test tool evaluates its waits as text, which the page's policy forbids
-  const p = await ctx.newPage();
+  const p = slower(await ctx.newPage());
   const errs = [], http = [], expected404 = /NOSUCHTICKER|stock\/VWCE\?/;
   p.on("pageerror", (e) => errs.push(e.message));
   p.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errs.push("console: " + m.text()); });
@@ -399,7 +401,7 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
 
   // Research before a stock is chosen: a welcome with a search, and quick picks (recently viewed, holdings, watchlist,
   // the day's most traded) that open the stock
-  const rsPage = await ctx.newPage();
+  const rsPage = slower(await ctx.newPage());
   await rsPage.goto(`${BASE}#research`);
   await rsPage.waitForFunction(() => document.querySelectorAll("#rsGroups .rs-chip").length > 0, null, { timeout: SLOW }).catch(() => {});
   const rsStart = await rsPage.evaluate(() => ({ shown: !document.querySelector("#researchStart").classList.contains("hidden"), body: document.querySelector("#researchBody").classList.contains("hidden"),

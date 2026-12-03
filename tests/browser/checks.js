@@ -1,5 +1,7 @@
 // Focused browser checks on a demo server. Run through tests/run_all.py.
 // Usage: node checks.js <base> <check> <outDir>
+// GitHub's machine is slower: the fixed waits are longer there (GitHub sets CI)
+const slower = (pg) => { if (process.env.CI) { const wait = pg.waitForTimeout.bind(pg); pg.waitForTimeout = (ms) => wait(ms * 2.5); } return pg; };
 const { chromium } = require("playwright-core");
 const [BASE, CHECK, OUT] = process.argv.slice(2);
 const results = [];
@@ -433,7 +435,7 @@ const CHECKS = {
 
 (async () => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, bypassCSP: true });  // the test tool evaluates its waits as text, which the page's policy forbids
+  const page = slower(await browser.newPage({ viewport: { width: 1440, height: 1000 }, bypassCSP: true }));  // the test tool evaluates its waits as text, which the page's policy forbids
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(BASE, { waitUntil: "load" }); await page.waitForTimeout(800);
