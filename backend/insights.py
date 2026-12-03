@@ -580,6 +580,11 @@ def opportunities(settings, markets):
         cur = data.info(t).get("currency")
         rate = data.fx_series(cur, base, close.index)
         return close * shares * (rate if rate is not None else data.fx_rate(cur, base))
+    # How each stock moved with your holdings takes seconds to work out and hardly changes: kept while the holdings and
+    # the currency stay the same, for as long as the scores are
+    corr_key = "oppcorr:v1:" + json.dumps([base, sorted((r["ticker"], round(r["shares"], 4)) for r in p["positions"])])
+    kept_corr = None if data.DEMO else db.cache_get(corr_key, KEEP_FOR)
+    new_corr = {}
     total = None
     try:
         parts = [in_base(r["ticker"], r["shares"]) for r in p["positions"]]
@@ -588,12 +593,17 @@ def opportunities(settings, markets):
         total = None
     for r in stocks:
         r["corr"] = None
-        if total is not None and len(total) > 1 and r["ticker"] not in held:
+        if kept_corr and r["ticker"] in kept_corr:
+            r["corr"] = kept_corr[r["ticker"]]
+        elif total is not None and len(total) > 1 and r["ticker"] not in held:
             try:
                 r["corr"] = ind.correlation(in_base(r["ticker"]), total)
+                new_corr[r["ticker"]] = r["corr"]
             except data.DataError:
                 pass
 
+    if new_corr and not data.DEMO:
+        db.cache_set(corr_key, {**(kept_corr or {}), **{t: None if c is None else float(c) for t, c in new_corr.items()}})
     pick = lambda r: {k: r.get(k) for k in ("ticker", "name", "region", "sector", "composite", "stance", "f_value", "f_quality", "f_growth",
                                             "f_momentum", "f_risk", "pe", "roe", "revGrowth", "revGrowthBasis", "ret1y", "vol", "fromHigh", "above50", "reasons", "corr", "price", "currency")}
     top = _capped(sorted(stocks, key=lambda r: -r["composite"]), OPP_TOP)
