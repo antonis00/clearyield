@@ -233,6 +233,18 @@ def _same_money(flows, bench_t, base):
     return {"value": units * float(px.iloc[-1]), "ticker": bench_t}
 
 
+def _day_pnl(lots, day, price, prev, fx, prev_fx):
+    """The latest session's change on what was held for it: shares bought that day count from what was paid, and
+    shares bought after it not at all (a purchase today used to be credited with yesterday's rise)."""
+    out = 0.0
+    for lot in lots:
+        if not lot["bought"] or lot["bought"] < day:
+            out += lot["shares"] * (price * fx - prev * prev_fx)
+        elif lot["bought"] == day:
+            out += lot["shares"] * (price - lot["cost"]) * fx
+    return out
+
+
 def summary(settings, extra=None):
     """`extra` is a hypothetical lot, included in the figures but never saved."""
     base = settings.get("base_currency", "USD")
@@ -265,7 +277,7 @@ def summary(settings, extra=None):
         rows.append({
             "ticker": t, "name": inf.get("name"), "shares": p["shares"], "avgCost": p["costTotal"] / p["shares"],
             "price": price, "currency": cur, "fx": fx, "value": value, "cost": cost, "pnl": value - cost,
-            "pnlPct": (value / cost - 1) if cost else None, "dayPnl": p["shares"] * (price * fx - prev * prev_fx),
+            "pnlPct": (value / cost - 1) if cost else None, "dayPnl": _day_pnl(p["lots"], close.index[-1].strftime("%Y-%m-%d"), price, prev, fx, prev_fx),
             "dayPct": price / prev - 1 if prev else None, "sector": inf.get("sector") or inf.get("assetClass"),
             "region": inf.get("region"), "country": inf.get("country"), "assetClass": inf.get("assetClass"),
             "dividendYield": inf.get("dividendYield") or 0, "income": _income(t, p["shares"], price, fx, inf), "lots": p["lots"],

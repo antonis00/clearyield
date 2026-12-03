@@ -560,6 +560,8 @@ def _ask_error(e):
         return 400, str(e)
     if isinstance(e, httpx.TimeoutException):
         return 504, "The AI model didn't answer in time. Try again, perhaps with a narrower question."
+    if "tool choice is none" in str(e).lower():  # the model kept asking for look-ups when it should have answered
+        return 503, "The AI got stuck on this question. Try asking it in other words, or one thing at a time."
     if isinstance(e, (RuntimeError, httpx.HTTPError)):
         # Some connection errors carry no text at all; the page must still say what happened
         return 503, str(e)[:300] or f"The connection to the AI provider failed ({type(e).__name__}). Try again in a moment."

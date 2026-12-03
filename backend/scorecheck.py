@@ -17,6 +17,7 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -590,10 +591,15 @@ def frozen_path(rnd=2):
 
 
 def frozen(rnd=2):
-    try:
-        return json.loads(frozen_path(rnd).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    """The kept run, or else the one that came with the app: the decisions were made once, so a new copy shows them
+    rather than downloading ten years of prices for 407 stocks to make them again."""
+    shipped = Path(__file__).resolve().parent / "research" / f"score-round{rnd}.json"
+    for path in (frozen_path(rnd), *([] if data.DEMO else [shipped])):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+    return None
 
 
 def cached_or_start(tickers, key, rnd=2):

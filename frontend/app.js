@@ -814,7 +814,7 @@ function renderFactors(s) {
     data: { labels: names.map((n) => n[0].toUpperCase() + n.slice(1)), datasets: [{ data: names.map((n) => f[n]), spanGaps: true, backgroundColor: tint("--accent", "33"), borderColor: C("--accent"), pointBackgroundColor: C("--accent") }] },
     options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { r: { min: 0, max: 100, ticks: { display: false, stepSize: 25 }, grid: { color: C("--line") }, angleLines: { color: C("--line") }, pointLabels: { color: C("--text"), font: { size: 12 } } } } },
   });
-  $("#factorList").innerHTML = names.map((n) => `<div class="factor"><div class="fh"><span>${n} ▸ ${factorInfo(n)}</span><span style="color:${scoreColor(f[n])}">${isNum(f[n]) ? num(f[n], 0) : "—"}</span></div>${isNum(f[n]) ? bar(f[n]) : `<div class="gap">${esc(factorGap(s.info, n))}</div>`}${basisLine(s.scores.basis, n)}<div class="peer" data-peer="${n}"></div>
+  $("#factorList").innerHTML = names.map((n) => `<div class="factor"><div class="fh"><span>${n} ▸ ${factorInfo(n)}</span><span style="color:${scoreColor(f[n])}">${isNum(f[n]) ? num(f[n], 0) : "—"}</span></div>${isNum(f[n]) ? bar(f[n]) : `<div class="gap">${esc(s.scores.thin?.[n] || factorGap(s.info, n))}</div>`}${basisLine(s.scores.basis, n)}<div class="peer" data-peer="${n}"></div>
     <div class="parts">${(s.scores.breakdown[n] || []).map((p) => `<div><span>${esc(p.label)}<small>0 at ${fmtBound(p.bad, p.fmt === "loss" ? "num" : p.fmt === "negative equity" ? "x" : p.fmt)}, 100 at ${fmtBound(p.good, p.fmt === "loss" ? "num" : p.fmt === "negative equity" ? "x" : p.fmt)}</small></span><span>${fmtPart(p)}</span><span style="color:${scoreColor(p.score)}"${p.note ? ` title="${esc(p.note)}"` : ""}>${isNum(p.score) ? num(p.score, 0) : p.note ? "not used" : "n/a"}</span></div>${p.note && p === (s.scores.breakdown[n] || []).find((x) => x.note) ? `<div class="part-note">${esc(p.note)}</div>` : ""}`).join("") || '<div><span>No data for this factor</span></div>'}</div></div>`).join("");
   $$(".factor .fh").forEach((h) => h.onclick = (e) => { if (!e.target.closest(".info")) h.parentElement.classList.toggle("open"); });
   $("#signalList").innerHTML = s.scores.signals.map((x) => `<li class="t${x.tone}">${esc(x.text)}</li>`).join("") || "<li>No notable signals.</li>";
@@ -843,7 +843,7 @@ async function loadPeers(t, request, tries = 0) {
     const x = r.ranks[k];
     if (state.stock?.scores?.basis?.within?.[k]?.beats != null) return "";  // already the score itself, said above
     if (x.beats == null) return x.of ? `only ${x.of} other ${esc(r.sector)} stock${x.of === 1 ? " has" : "s have"} this score: too few to rank` : "";
-    return `better than <b>${pct(x.beats, 0, false)}</b> of ${x.of} ${esc(r.sector)} stocks · their middle: ${num(x.median, 0)}`;
+    return `${x.beats < 0.45 ? '<b class="peer-low">below its sector</b>: ' : x.beats > 0.55 ? "" : "about average for its sector: "}better than <b>${pct(x.beats, 0, false)}</b> of ${x.of} ${esc(r.sector)} stocks · their middle: ${num(x.median, 0)}`;
   };
   const c = r.ranks.composite;
   $("#rPeers").innerHTML = (c.beats == null
@@ -880,7 +880,8 @@ function renderStats(s) {
 const isCompany = (s) => s.info.assetClass === "Stocks";
 // A bank's free cash flow follows its deposits and loans, so a cash-flow valuation and FCF bars would mislead
 const isBank = (s) => /bank/i.test(s.info.industry || "");
-const hasDcf = (s) => isCompany(s) && !isBank(s);
+const isFinancial = (s) => isBank(s) || /insurance|capital markets|asset management|financial data|stock exchange|financial conglomerate/i.test(s.info.industry || "");
+const hasDcf = (s) => isCompany(s) && !isFinancial(s);
 function renderFin(s) {
   $("#finCard").classList.toggle("hidden", !isCompany(s)); $("#dcfCard").classList.toggle("hidden", !hasDcf(s));
   const f = s.financials || [];
@@ -891,7 +892,7 @@ function renderFin(s) {
     data: { labels: f.map((x) => x.year), datasets: [
       { label: "Revenue", data: f.map((x) => x.revenue), backgroundColor: tint("--accent2", "aa") },
       { label: "Net income", data: f.map((x) => x.netIncome), backgroundColor: tint("--accent", "aa") },
-      ...(isBank(s) ? [] : [{ label: "Free cash flow", data: f.map((x) => x.fcf), backgroundColor: tint("--violet", "aa") }])] },
+      ...(isFinancial(s) ? [] : [{ label: "Free cash flow", data: f.map((x) => x.fcf), backgroundColor: tint("--violet", "aa") }])] },
     options: { plugins: { tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${big(c.raw)}` } } }, scales: { y: { beginAtZero: true, ticks: { callback: (v) => big(v) } } } },
   });
 }
@@ -1040,9 +1041,9 @@ function briefFooter(r) {
   const web = c.web?.length ? ` ${many(c.web.length, "One is", "# are")} only on a web page (dotted; the page may be about another company or date): ${c.web.map(esc).join(", ")}.` : "";
   const asked = c.asked?.length ? ` ${many(c.asked.length, "One comes", "# come")} only from your question, so ${c.asked.length === 1 ? "it isn't" : "they aren't"} checked: ${c.asked.map(esc).join(", ")}.` : "";
   const inData = facts - (c.web?.length || 0) - (c.asked?.length || 0);
-  const scope = " The wording around the figures isn't checked.";
-  const all = `${inData === facts ? `All ${facts}` : `${inData} of ${facts}`} figures appear in ClearYield's data.`;
-  if (!c.unmatched.length && !quotes) return `<p class="brief-check ${web || asked ? "warn" : "ok"}">${web || asked ? "" : "✓ "}${all}${web}${asked}${how}${fixed}${own}${scope} ${by}</p>`;
+  const scope = " Whether they're used correctly isn't checked.";
+  const all = `${inData === facts ? `All ${facts}` : `${inData} of ${facts}`} numbers appear in ClearYield's data.`;
+  if (!c.unmatched.length && !quotes) return `<p class="brief-check ${web || asked ? "warn" : "plain"}">${all}${web}${asked}${how}${fixed}${own}${scope} ${by}</p>`;
   if (!c.unmatched.length) return `<p class="brief-check warn">${all}${web}${asked}${quotes}${how}${fixed}${own}${scope} ${by}</p>`;
   // A figure that's in the data but described going the wrong way ("rose 6.6%" when it fell) is told apart
   const turned = (c.direction || []).filter((d) => c.unmatched.includes(d.figure));
@@ -1556,7 +1557,7 @@ function oppMapChart(id, rows, zone, small) {
   };
   const chart = mkChart(id, {
     type: "bubble", plugins: [shade, names],
-    data: { datasets: [{ data: rows.map((r) => ({ x: r.f_value, y: r.f_momentum, r: (small ? 2.5 : 4) + ((r.f_quality || 0) / 100) * (small ? 5 : 9), row: r })),
+    data: { datasets: [{ data: rows.map((r) => ({ x: r.f_value, y: r.f_momentum, r: small ? 5 : 8, row: r })),
       backgroundColor: rows.map((r) => scoreColor(r.composite) + "cc"), borderColor: rows.map((r) => scoreColor(r.composite)), borderWidth: 1, clip: 0 }] },
     options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false },
       tooltip: { callbacks: { label: (c) => (small ? oppTip(c.raw.row).slice(0, 3) : oppTip(c.raw.row)) } } },
@@ -1641,7 +1642,7 @@ async function loadOpportunities(force) {
   const inZone = d.map.filter((r) => r.f_value >= R.zone && r.f_momentum >= R.zone);
   oppMapChart("oppMap", d.map, R.zone, false);
   $("#oppMapNote").textContent = `${inZone.length} of ${d.map.length} stocks are cheap and rising`;
-  $("#oppMapHelp").textContent = `Only the stocks with a value and a momentum score both ${R.zone} or more: cheap and with a rising price. Further right is cheaper, higher has a stronger trend, a bigger dot is better quality, and the colour is the overall score. The table below lists every stock. Ctrl + scroll zooms in; drag to move around, double-click to see it all.`;
+  $("#oppMapHelp").textContent = `Only the stocks with a value and a momentum score both ${R.zone} or more: cheap and with a rising price. Further right is cheaper, higher has a stronger trend, and the colour is the overall score. The table below lists every stock. Ctrl + scroll zooms in; drag to move around, double-click to see it all.`;
   oppTable(d);
 }
 // The table under the map: every scored stock in one place, best overall score first, in views that match the rules
@@ -1654,7 +1655,7 @@ function oppTable(d) {
   const rank = new Map([...d.map].sort((a, b) => b.composite - a.composite).map((r, i) => [r.ticker, i + 1]));
   const fitOf = new Map(d.fit.map((r) => [r.ticker, r]));
   const views = {
-    best: { label: "Best overall", rows: d.map, help: `Every stock scored, highest overall score first (the five factors, weighted as in Settings).` },
+    best: { label: "Highest scores", rows: d.map, help: `Every stock scored, highest overall score first (the five factors, weighted as in Settings).` },
     corner: { label: "Cheap & rising", rows: d.map.filter((r) => r.f_value >= R.zone && r.f_momentum >= R.zone),
       help: `The map's shaded corner: value and momentum scores both ${R.zone} or more.` },
     fit: { label: "Fits your portfolio", rows: d.fit,
@@ -2480,10 +2481,10 @@ async function loadPlan() {
   if (!p.goal || !p.by) goal = `<p class="muted sm">Set a goal and its date, and this shows the chance of reaching it with what you hold and invest each month.</p>`;
   else if (g.error) goal = `<p class="muted sm">${esc(g.error)}</p>`;
   else {
-    const short = g.needed > p.monthly + 0.5;
     goal = `${isNum(g.chance) ? `<div class="plan-big ${g.chance >= 0.75 ? "up" : g.chance >= 0.5 ? "" : "down"}">${pct(g.chance, 0, false)}<small>chance of ${money(p.goal, b, 0)} by ${esc(p.by)}${infoIcon(`${g.caveat} ${g.mix ? `The mix: ${g.mix.map((x) => `${x.ticker} ${x.weight}%`).join(", ")}, rebalanced yearly, history from ${g.historyFrom}${g.standIns.length ? ` (${g.standIns.map((u) => `${u.standIn} before ${u.ticker}`).join(", ")})` : ""}.` : ""}`)}</small></div>
       <p class="sm">Typical outcome ${money(g.median, b, 0)} in today's money; 1 future in 10 ends under ${money(g.p10, b, 0)}, 1 in 10 over ${money(g.p90, b, 0)}.</p>` : ""}
-      <p class="sm">At a steady ${pct(g.realYearly, 1, false)} a year after inflation, ${g.needed > 0 ? `about <b>${money(g.needed, b, 0)} a month</b> reaches it` : "what you hold reaches it without adding more"}${p.monthly && g.needed > 0 ? (short ? `: ${money(g.needed - p.monthly, b, 0)} more than you plan.` : `, within the ${money(p.monthly, b, 0)} you plan.`) : "."}</p>
+      ${g.monthlyFor ? `<p class="sm">To reach it: <b>${money(g.monthlyFor["50"], b, 0)}</b> a month gives an even chance, <b>${money(g.monthlyFor["75"], b, 0)}</b> a 75% chance${p.monthly ? ` (you plan ${money(p.monthly, b, 0)})` : ""}.${g.cashCounted >= 1 ? ` Counts your ${money(g.cashCounted, b, 0)} of cash.` : ""}</p>` : ""}
+      <p class="muted sm">If markets grew by exactly ${pct(g.realYearly, 1, false)} a year after inflation, which they never do, ${g.needed > 0 ? `${money(g.needed, b, 0)} a month would be enough.` : "what you hold would be enough."}</p>
       ${g.note ? `<p class="muted sm">${esc(g.note)}</p>` : ""}`;
   }
   el.innerHTML = `<h4>On track?</h4>${goal}`;
@@ -2728,7 +2729,7 @@ $("#pmRunPast").onclick = async () => {
     $("#pmKpis").innerHTML = [
       ["Yearly return", cpct(p.cagr), `${d.start} to ${d.end}`],
       ["Worst fall", cpct(p.maxDrawdown), `from a high to a later low`],
-      ["Longest below a high", `${Math.round(p.longestUnderwaterDays / 30.4)} months`, p.underwaterNow ? "still below it now" : "before a new high"],
+      ["Longest below a high", `${Math.round(p.longestUnderwaterDays / 30.4)} months`, p.underwaterNow ? "still going on now" : "before a new high"],
       ["Final value", pmMoney(p.finalValue), `${pmMoney(p.invested)} put in`],
     ].map(([l, v, s]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s muted">${esc(s)}</div></div>`).join("");
     mkChart("pmPastChart", { type: "line", data: { labels: d.dates, datasets: [
@@ -2762,7 +2763,7 @@ $("#mcRun").onclick = async () => {
       ["Middle outcome", pmMoney(real ? f.medianReal : f.median), `after ${d.years[d.years.length - 1]} years ${word}`.trim()],
       ["Bad 1 in 10", pmMoney(show["10"].at(-1)), "or worse"],
       ["Good 1 in 10", pmMoney(show["90"].at(-1)), "or better"],
-      ["Put in", pmMoney(d.invested.at(-1)), `ends below it in ${pct(f.belowInvested, 1, false)} of futures`],
+      ["Put in", pmMoney((real ? d.investedReal : d.invested).at(-1)), `${real ? "in today's money; " : ""}ends below it in ${pct(f.belowInvested, 1, false)} of futures`],
       ...(d.goal ? [["Reaches the goal", pct(f.reachGoal, 0, false), `of futures reach ${pmMoney(d.goal)}`]] : []),
       ["A fall of 30%+ on the way", pct(d.falls.worseThan30, 0, false), `of futures; the middle one's worst fall ${pct(d.falls.median, 0)}`],
     ].map(([l, v, s]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s muted">${esc(s)}</div></div>`).join("");
@@ -2773,7 +2774,7 @@ $("#mcRun").onclick = async () => {
       { label: "25th percentile", data: band("25"), ...none, fill: false },
       { label: "25th to 75th", data: band("75"), ...none, fill: 2, backgroundColor: tint("--accent", "3d") },
       { label: "Middle (50th)", data: band("50"), borderColor: C("--accent"), borderWidth: 2, pointRadius: 0 },
-      { label: "Put in", data: d.invested.map((v, i) => real ? v / (1 + a.inflation) ** d.years[i] : v), borderColor: C("--muted"), borderWidth: 1.5, borderDash: [4, 3], pointRadius: 0 }] },
+      { label: "Put in", data: real ? d.investedReal : d.invested, borderColor: C("--muted"), borderWidth: 1.5, borderDash: [4, 3], pointRadius: 0 }] },
       options: { interaction: { mode: "index", intersect: false },
         plugins: { legend: { labels: { filter: (item) => !/percentile$/.test(item.text) } },
           tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${pmMoney(c.parsed.y)}` } } },

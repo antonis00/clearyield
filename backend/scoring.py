@@ -38,6 +38,9 @@ FIN_WORDS = ("insurance", "capital markets", "asset management", "financial data
 BETA_NOTE = "Shown, not scored: Yahoo measures beta against a US index, so it reads low for stocks listed elsewhere."
 
 
+THIN_NOTE = "Not scored: only {} is available, and one measure alone is too little to call it cheap or expensive."
+
+
 def _avg(parts):
     vals = [p["score"] for p in parts if p["score"] is not None]
     return round(sum(vals) / len(vals), 1) if vals else None
@@ -143,13 +146,17 @@ def combine(scores, weights=None):
 def evaluate(info, close, weights=None, trend=None):
     bd = factor_breakdown(info, close, trend)
     scores = {k: _avg(v) for k, v in bd.items()}
+    thin = {}
+    if sum(p["score"] is not None for p in bd["value"]) == 1:  # one price measure alone isn't a verdict on price
+        thin["value"] = THIN_NOTE.format(next(p["label"] for p in bd["value"] if p["score"] is not None))
+        scores["value"] = None
     composite = combine(scores, weights)
     if info.get("assetClass") == "Other":  # an index, currency or future: its trend is shown, but it isn't a holding to rate
         composite = None
     parts = [p for v in bd.values() for p in v if "note" not in p]  # a metric that doesn't apply isn't missing data
     scored = sum(p["score"] is not None for p in parts)
     return {
-        "composite": composite, "stance": "Not scored" if info.get("assetClass") == "Other" else stance(composite), "factors": scores, "breakdown": bd,
+        "composite": composite, "stance": "Not scored" if info.get("assetClass") == "Other" else stance(composite), "factors": scores, "breakdown": bd, "thin": thin,
         "coverage": round(scored / len(parts), 2), "metricsScored": scored, "metricsTotal": len(parts), "signals": signals(info, close),
     }
 
@@ -187,10 +194,15 @@ def signals(info, close):
             up = tgt / price - 1
             add(0, f"Analysts' mean target is {up:+.0%} from here ({n} analysts); targets are often wrong and follow the price.")
         # A bank's cash flow follows its deposits and loans, and its debt is what it lends from: neither is a warning
-        bank = "bank" in (info.get("industry") or "").lower()
-        if (g("freeCashflow") or 0) < 0 and not bank:
-            add(-1, "Negative free cash flow: the business is consuming cash.")
-        if (g("debtToEquity") or 0) > 2 and not bank:
+        industry = (info.get("industry") or "").lower()
+        bank = "bank" in industry
+        financial = bank or any(w in industry for w in FIN_WORDS)
+        if (g("freeCashflow") or 0) < 0 and not financial:
+            if (g("fcfLastYear") or 0) > 0:  # Yahoo's 12-month figure and the accounts point opposite ways: neither is a verdict
+                add(0, "Yahoo shows negative free cash flow for the past 12 months, but the last yearly accounts show it positive: check which holds.")
+            else:
+                add(-1, "Negative free cash flow: the business is consuming cash.")
+        if (g("debtToEquity") or 0) > 2 and not financial:
             add(-1, f"High leverage: debt/equity {g('debtToEquity'):.1f}x.")
         if (g("profitMargins") or 0) < 0:
             add(-1, "Currently unprofitable (negative net margin).")

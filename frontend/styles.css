@@ -769,3 +769,4 @@ nav a:hover .nav-svg .hole, nav a.active .nav-svg .hole, nav a:hover .nav-svg .i
 .rs-group:last-child:nth-child(odd) { grid-column: 1 / -1; }  /* an odd one out spans the row, leaving no hole */
 .h-total { align-self: flex-end; padding-bottom: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ord-clash { margin: 10px 0; }
+.peer-low { color: var(--accent); }

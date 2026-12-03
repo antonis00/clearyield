@@ -65,7 +65,8 @@ def evaluate_ticker(t, settings, relative=True):
         # Growth over several years of annual statements, not one quarter against a year before: a single quarter
         # read an oil-price swing as +40% growth for companies whose revenue shrank each year since 2022
         fin = data.financials(t)
-        inf = {**fill_from_statements(t, inf, fin), "revenueGrowth3y": multi_year_growth(fin, "revenue"), "earningsGrowth3y": multi_year_growth(fin, "netIncome")}
+        inf = {**fill_from_statements(t, inf, fin), "fcfLastYear": next((r["fcf"] for r in reversed(fin or []) if r.get("fcf") is not None), None),
+               "revenueGrowth3y": multi_year_growth(fin, "revenue"), "earningsGrowth3y": multi_year_growth(fin, "netIncome")}
     sc = scoring.evaluate(inf, full["Close"], settings.get("weights"), trend=close_in_usd(full["Close"], inf.get("currency")))
     if relative and settings.get("score_basis") == "sector" and inf.get("assetClass") == "Stocks" and inf.get("sector"):
         sc = within_sector(t, inf["sector"], sc, settings)
@@ -370,7 +371,7 @@ def within_sector(t, sector, sc, settings, table=None):
 
 
 def _peer_key(settings):
-    return "peers:v5:" + ",".join(_peer_markets(settings))  # another set of followed regions is another table
+    return "peers:v6:" + ",".join(_peer_markets(settings))  # another set of followed regions is another table
 
 
 _building, _build_lock = set(), __import__("threading").Lock()

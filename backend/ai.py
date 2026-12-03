@@ -297,6 +297,12 @@ SCORE_KEY = ("Scores run from 0 to 100, and higher is always better. Value: high
              "higher means calmer, so LOWER risk. Stance bands: 70+ Strong, 58+ Favorable, 45+ Neutral, 35+ Caution, below 35 Weak.")
 
 
+def is_financial(info):
+    """A bank, insurer, broker or asset manager: cash flow, debt and margins don't mean for it what they mean elsewhere."""
+    from .scoring import FIN_WORDS
+    return is_bank(info) or any(w in (info.get("industry") or "").lower() for w in FIN_WORDS)
+
+
 def is_bank(info):
     """Yahoo files banks under industries such as "Banks - Diversified" and "Banks - Regional"."""
     return "bank" in (info.get("industry") or "").lower()
@@ -370,13 +376,20 @@ def brief_data(ctx):
     # A bank's free cash flow swings with its deposits and loans, and its debt is what it lends from, so neither says
     # much about it: they're left out, and the model is told why, instead of reading them as warning signs
     bank = is_bank(i)
+    if is_financial(i) and not bank:
+        for k in ("Debt to equity", "Current ratio", "Operating margin", "Net margin", fcf_label):
+            out.get("Profitability and balance sheet", {}).pop(k, None)
+        out.get("Valuation", {}).pop("EV/EBITDA", None)
+        out["Note on insurers, brokers and asset managers"] = (
+            "Free cash flow, EV/EBITDA, margins, debt to equity and the current ratio are left out: the company holds its "
+            "customers' money, so they don't measure its health or price. Judge it on P/E, price to book, return on equity, growth and price behaviour.")
     if bank:
         for k in ("Debt to equity", "Current ratio", "Free cash flow, last 12 months"):
             out.get("Profitability and balance sheet", {}).pop(k, None)
         out["Note on banks"] = ("This is a bank. Free cash flow, debt to equity and the current ratio are left out: a bank's cash "
                                 "flow moves with its deposits and loans, and deposits and borrowing are what it lends from, so they "
                                 "don't measure its health. Judge it on profitability, valuation, growth and price behaviour.")
-    fields = (("Revenue", "revenue"), ("Net income", "netIncome")) + (() if bank else (("Free cash flow", "fcf"),))
+    fields = (("Revenue", "revenue"), ("Net income", "netIncome")) + (() if is_financial(i) else (("Free cash flow", "fcf"),))
     fin = [{"Year": r["year"], **{k: _f_money(r.get(src), fin_cur) for k, src in fields if r.get(src) is not None}}
            for r in ctx.get("financials") or []]
     if fin:
@@ -1084,6 +1097,11 @@ def _rules(t):
             f["exclude_industry"] = list(dict.fromkeys([*(industries_named("Banks") if was == "Banks" else was or []), *names]))
             return " "
         return set_aside(m) if neg in ("not", "non") else m.group(0)
+    # "not in tech", "other than energy", "outside utilities": the same as "not tech" (read as "in tech", it screened for it)
+    t = re.sub(r"\b(?:other than|apart from|anything but|outside(?: of)?)\s+(?:the\s+|any\s+)?", "excluding ", t)
+    t = re.sub(r"\b(not|excluding|except|without)\s+(?:(?:in|from|any|the|for)\s+)+", r"\1 ", t)
+    # A P/E or P/B under a negative number: no such limit can be set, and dropping the minus would invent one
+    t = re.sub(r"\b(?:p/?e|p/?b|price[ /-]*(?:to[ -])?(?:earnings|book))\b[^\d,;-]{0,20}-\s?\d[\d.]*", set_aside, t)
     # "excluding banks and insurers", "not tech or energy": every one in the list is ruled out
     excl = "|".join(sorted({re.escape(w) for w in ("bank", "banks", "banking", *(w for ws in SECTOR_WORDS.values() for w in ws),
                                                    *(w for ws in INDUSTRY_WORDS.values() for w in ws if " " not in w))}, key=len, reverse=True))

@@ -874,8 +874,8 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   });
   expect("ask: answers keep only their sources' links; the check says what it proves and names web and question figures apart",
     guard_.links.length === 2 && guard_.links[0] === "https://reuters.com/a|_blank|noopener noreferrer" && guard_.links[1].startsWith("#research/AAPL")
-    && /this/.test(guard_.text) && /2 of 4 figures appear in ClearYield's data/.test(guard_.foot) && /only on a web page/.test(guard_.foot) && /only from your question/.test(guard_.foot)
-    && /^✓ All 3 figures appear in ClearYield's data\. The wording around the figures isn't checked\./.test(guard_.ok) && guard_.marks.length === 2, JSON.stringify(guard_));
+    && /this/.test(guard_.text) && /2 of 4 numbers appear in ClearYield's data/.test(guard_.foot) && /only on a web page/.test(guard_.foot) && /only from your question/.test(guard_.foot)
+    && /^All 3 numbers appear in ClearYield's data\. Whether they're used correctly isn't checked\./.test(guard_.ok) && guard_.marks.length === 2, JSON.stringify(guard_));
   // A quotation the sources don't have word for word is marked too
   const quoted_ = await p.evaluate(() => { const box = document.createElement("div");
     box.innerHTML = markFigures("<p>Zacks wrote “Novo shares jumped on strong sales” today.</p>", { unmatched: [], derived: [], quotes: ["Novo shares jumped on strong sales"] });

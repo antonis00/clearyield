@@ -140,7 +140,7 @@ def _run(px, weights, rebalance="yearly", cost_bps=0.0, start_value=10000.0, mon
 
 
 def _underwater(level):
-    """The longest stretch below a previous high, in days, and whether it's still going on."""
+    """The longest stretch below a previous high, in days, and whether that same stretch is still going on."""
     peak = level.cummax()
     longest, since, now = 0, None, False
     for d, v in level.items():
@@ -149,7 +149,8 @@ def _underwater(level):
         elif since is not None:
             longest, since = max(longest, (d - since).days), None
     if since is not None:
-        longest, now = max(longest, (level.index[-1] - since).days), True
+        current = (level.index[-1] - since).days
+        longest, now = max(longest, current), current >= longest
     return longest, now
 
 
@@ -310,17 +311,26 @@ def monte_carlo(mix, base, years=10, start_value=10000.0, monthly=0.0, rebalance
     deflate = (1 + inflation) ** (np.arange(months + 1) / 12)
     real = values / deflate
     invested = start_value + monthly * np.arange(months + 1)
+    # In today's money each deposit counts at what it's worth now, so it's compared with outcomes in the same money
+    invested_real = start_value + monthly * np.concatenate([[0.0], np.cumsum(1 / deflate[:-1])])
     at = list(range(0, months + 1, 12)) + ([months] if months % 12 else [])
     bands = lambda v: {str(p): [float(x) for x in np.percentile(v[:, at], p, axis=0)] for p in PERCENTILES}
     final, final_real = values[:, -1], real[:, -1]
     falls = (index / np.maximum.accumulate(index, axis=1) - 1).min(axis=1)
     hist_year = float(np.expm1(log_rets.mean() * 12))
+    # What to add each month for a given chance: every path's end is its start's growth plus each deposit's, so the
+    # amount that just reaches the goal on each path is exact, and its percentiles are the answer
+    monthly_for = None
+    if goal:
+        per_one = project(log_rets, 0.0, 1.0, months, paths, BLOCK_MONTHS, seed, expected)[0][:, -1]
+        need = np.maximum(0.0, goal * deflate[-1] - start_value * index[:, -1]) / per_one
+        monthly_for = {str(p): float(np.percentile(need, p)) for p in (50, 75, 90)}
     out = {
-        "years": [round(m / 12, 2) for m in at], "nominal": bands(values), "real": bands(real) if inflation else None,
-        "invested": [float(invested[m]) for m in at],
+        "monthlyFor": monthly_for, "years": [round(m / 12, 2) for m in at], "nominal": bands(values), "real": bands(real) if inflation else None,
+        "invested": [float(invested[m]) for m in at], "investedReal": [float(invested_real[m]) for m in at] if inflation else None,
         "final": {"median": float(np.median(final)), "medianReal": float(np.median(final_real)) if inflation else None,
                   "p10": float(np.percentile(final, 10)), "p90": float(np.percentile(final, 90)),
-                  "belowInvested": float((final < invested[-1]).mean()),
+                  "belowInvested": float((final_real < invested_real[-1]).mean()),
                   "reachGoal": float((final_real >= goal).mean()) if goal else None,
                   "medianYearly": float(np.median((index[:, -1]) ** (12 / months) - 1))},
         "falls": {"median": float(np.median(falls)), "p10": float(np.percentile(falls, 10)), "worseThan30": float((falls < -0.3).mean())},

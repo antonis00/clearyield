@@ -80,7 +80,8 @@ def summary(settings, today=None, with_orders=True):
         except orders.OrderError as e:
             out["thisMonth"]["notes"] = [str(e)]
     if goal > 0 and by:
-        out["goalCheck"] = goal_check(s, base, monthly, goal, by, expected, inflation, today)
+        idle = max(0.0, (out["cash"] or {}).get("balance") or 0.0)  # cash waiting at the broker counts towards the goal
+        out["goalCheck"] = goal_check({**s, "total": (s.get("total") or 0.0) + idle, "cashCounted": idle}, base, monthly, goal, by, expected, inflation, today)
     return out
 
 
@@ -94,7 +95,7 @@ def goal_check(s, base, monthly, goal, by, expected, inflation, today):
         return {"error": "The goal's date has passed: set a later one."}
     total = s.get("total") or 0.0
     real = (1 + expected) / (1 + inflation) - 1
-    out = {"years": years, "needed": needed_monthly(total, goal, years, real), "realYearly": real, "caveat": CAVEAT}
+    out = {"years": years, "needed": needed_monthly(total, goal, years, real), "realYearly": real, "caveat": CAVEAT, "cashCounted": s.get("cashCounted") or 0.0}
     mix = _mix(s)
     if not mix or total <= 0:
         out["note"] = "Record what you hold for the chance of reaching it; until then only the monthly amount is worked out."
@@ -109,7 +110,7 @@ def goal_check(s, base, monthly, goal, by, expected, inflation, today):
         return out
     f = mc["final"]
     deflate = (1 + inflation) ** years
-    out.update(chance=f["reachGoal"], median=f["medianReal"] if f["medianReal"] is not None else f["median"],
+    out.update(chance=f["reachGoal"], monthlyFor=mc["monthlyFor"], median=f["medianReal"] if f["medianReal"] is not None else f["median"],
                p10=f["p10"] / deflate, p90=f["p90"] / deflate, invested=total + monthly * round(years * 12),
                mix=mix, historyFrom=mc["assumption"]["historyFrom"], standIns=mc["standIns"])
     return out

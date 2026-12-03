@@ -6087,6 +6087,54 @@ def test_money_is_not_spent_or_recorded_twice():
         assert c.get("/api/plan").json()["thisMonth"]["reserved"] == 0
 
 
+def test_user_testing_true_answers():
+    """What the Dec 2026 testers found wrong: "not in tech", a negative P/E limit, insurers' cash flow, a one-measure
+    value score, deposits in today's money, a slump said to be still on, today's purchase in the day's change, the
+    amount for a given chance, and the score research shipped with the app."""
+    import numpy as np
+    import pandas as pd
+
+    from backend import ai, data, portfolio, scorecheck, scoring, simulate
+    for q in ("utilities not in tech", "utilities other than tech", "utilities outside tech", "utilities not in the tech sector"):
+        f = ai._rules(q)[0]
+        assert f.get("exclude_sector") == "Technology" and f.get("sector") != "Technology", (q, f)
+    assert ai._rules("stocks in tech")[0]["sector"] == "Technology"
+    f = ai._rules("banks with pe under -5")[0]
+    assert "max_pe" not in f and "-5" in f["ignored"] and ai._rules("pe under 5")[0]["max_pe"] == 5
+
+    c = pd.Series(100.0, index=pd.bdate_range("2024-01-01", periods=400))
+    text = lambda **i: " ".join(x["text"] for x in scoring.signals({"assetClass": "Stocks", "freeCashflow": -1e9, **i}, c))  # noqa: E731
+    assert "consuming cash" in text(industry="Steel") and "consuming" not in text(industry="Insurance - Diversified")
+    assert "consuming" not in text(industry="Steel", fcfLastYear=5e9) and "yearly accounts" in text(industry="Steel", fcfLastYear=5e9)
+    one = scoring.evaluate({"assetClass": "Stocks", "industry": "Insurance - Life", "priceToBook": 2}, c)
+    assert one["factors"]["value"] is None and "Price / Book" in one["thin"]["value"]
+    two = scoring.evaluate({"assetClass": "Stocks", "industry": "Insurance - Life", "priceToBook": 2, "trailingPE": 12}, c)
+    assert two["factors"]["value"] is not None and not two["thin"]
+
+    lv = lambda v: pd.Series(v, index=pd.bdate_range("2024-01-01", periods=len(v)))  # noqa: E731
+    assert simulate._underwater(lv([10, 8, 8, 8, 8, 8, 11, 10])) == (7, False), "an old slump isn't still going on"
+    assert simulate._underwater(lv([10, 11, 10, 9, 9, 9]))[1] is True
+
+    day = "2026-01-05"
+    lots = [{"shares": 10, "bought": "2025-01-01", "cost": 50}, {"shares": 5, "bought": day, "cost": 101}, {"shares": 7, "bought": "2026-01-06", "cost": 103}]
+    assert portfolio._day_pnl(lots, day, 103, 100, 1.0, 1.0) == 10 * 3 + 5 * 2, "bought that day: from what was paid; after it: nothing"
+
+    # The monthly amount for an even chance is exact: simulating with it reaches the goal half the time
+    mc = lambda monthly: simulate.monte_carlo([{"ticker": "SPY", "weight": 100}], "USD", 10, 10000, monthly, expected=0.06, inflation=0.02, goal=100000, paths=2000)  # noqa: E731
+    need = mc(0)["monthlyFor"]
+    assert need["50"] < need["75"] < need["90"] and abs(mc(need["50"])["final"]["reachGoal"] - 0.5) < 0.02 and abs(mc(need["75"])["final"]["reachGoal"] - 0.75) < 0.02
+    m = mc(500)
+    by_hand = 10000 + sum(500 / 1.02 ** (k / 12) for k in range(120))
+    assert abs(m["investedReal"][-1] - by_hand) < 0.01 < m["invested"][-1] - by_hand, "deposits count at what they're worth now"
+
+    real, data.DEMO = data.DEMO, False
+    try:
+        assert all(scorecheck.frozen(n) and scorecheck.frozen(n)["complete"] for n in (2, 3)), "a new copy shows the decisions, never remakes them"
+    finally:
+        data.DEMO = real
+    assert np is not None
+
+
 def test_orders_respect_the_cap_and_the_fees():
     """New money never takes one holding (broad index funds apart) above the cap: what it can't take goes to the core
     fund, said so. Each order shows its fee; one whose fee would be too big a share of it is left for next month."""
