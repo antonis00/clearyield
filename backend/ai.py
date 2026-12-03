@@ -241,7 +241,8 @@ def rule_brief(ctx):
         lines.append("**Supportive:** " + " ".join(pos))
     if neg:
         lines.append("**Cautionary:** " + " ".join(neg))
-    lines.append("_Rule-based summary. Set up an AI provider in .env (see .env.example) for AI-written analysis._")
+    lines.append("_Written from the app's own rules: the AI didn't answer this time, so try again later._" if available()
+                 else "_Rule-based summary. Set up an AI provider in .env (see .env.example) for AI-written analysis._")
     return "\n\n".join(lines)
 
 

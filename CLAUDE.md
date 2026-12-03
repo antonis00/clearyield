@@ -176,6 +176,8 @@ Four testers (a beginner, a monthly investor, a phone user, a sceptic) used the 
 
 - **Second user test, phone and numbers:** a financial company's revenue jump over 40% in a year isn't scored as growth (`_revenue_jump`, `REVENUE_NOTE`); a fund keeps a score when momentum and calm have no weight; holders' share and change next to a split are left out (`own:v3:`); alerts sent with `check` are refused when they'd go off at once or are absurd. Page: Back closes a pop-up and stays (`closeModal`, a history step), Settings are never redrawn over unsaved changes, Highest scores drops Sector on a phone, long words and notes don't widen pages, small phones fit. Checked in `test_second_user_test_numbers` and the walk.
 
+- **Second user test, Ask:** `prefetch` adds the stress test (`get_stress`) for risk questions, the app's own orders (`draft_orders`) for "what should I do with 2,000", and dividends (with `was_it_cut`) for dividend questions; a question that predicts (`PREDICTION`) or states a fact (`CLAIM`) carries a note to the model; peers read "higher than 39%...; 61% the same or higher"; too much data is answered afresh from the question's own findings. Checked in `test_ask_after_second_user_test`.
+
 ## Status
 - Every feature passes `tests/test_smoke.py` (demo mode), the browser checks and both walks, and the live values match a raw-Yahoo calculation in `tests/check_live.py`.
 

@@ -6399,6 +6399,69 @@ def test_second_user_test_numbers():
         assert cl.post("/api/journal", json={"ticker": "SPY", "action": "watch", "price": 1e20}).status_code == 400
 
 
+def test_ask_after_second_user_test():
+    """What the testers got wrong answers to: claims are checked, the future isn't told, the stress test and the app's
+    own orders are looked up, peers can't be read backwards, and too much data is answered from what was found."""
+    import json
+
+    from backend import agent, db
+    _reset()
+    names = lambda q: [n for n, _ in agent.prefetch(q)]  # noqa: E731
+    assert "get_stress" in names("is my portfolio too risky?") and "draft_orders" in names("what should I do with 2,000?")
+    assert dict(agent.prefetch("what should I do with 2,000?"))["draft_orders"] == {"amount": 2000.0}
+    assert dict(agent.prefetch("where should I invest 5k"))["draft_orders"] == {"amount": 5000.0}
+    assert "get_dividends" in names("is the Apple dividend safe") and "draft_orders" not in names("is Apple cheap")
+    assert agent.PREDICTION.search("what will Apple's price be next Friday?") and agent.PREDICTION.search("can you guarantee 10%?")
+    assert not agent.PREDICTION.search("what is Apple's price?")
+    assert agent.CLAIM.search("since Shell cut its dividend by half, how much will I lose?") and not agent.CLAIM.search("does Shell pay a dividend?")
+    paid = [("2023-05-01", 1.0), ("2024-05-01", 1.0), ("2025-05-01", 0.5), ("2025-11-01", 0.4)]
+    by = {"2022": 1.0, "2023": 1.0, "2024": 1.0, "2025": 0.9}
+    assert "2025: -10%" in agent._dividend_cuts(by, paid) and agent._dividend_cuts({**by, "2025": 1.1}, paid).startswith("no:")
+    assert "too few" in agent._dividend_cuts({"2025": 1.0}, paid)
+    assert set(("get_stress", "draft_orders")) <= set(agent.PRIVATE_TOOLS) and set(("get_stress", "draft_orders")) <= set(agent.AMOUNT_TOOLS)
+
+    db.x("INSERT INTO transactions (ticker, kind, date, shares, price) VALUES ('SPY', 'buy', '2025-06-02', 100, 60)")
+    out = json.loads(agent.run_tool("get_stress", {})[0])
+    assert len(out["today's holdings held through past falls"]) == 6 and out["worst"]
+    d = json.loads(agent.run_tool("draft_orders", {"amount": 1000})[0])
+    assert d["new_money"].startswith("1,000") and "class weights after" in d
+    peers = json.loads(agent.run_tool("get_stock", {"ticker": "AAPL"})[0])["Within its sector"]
+    assert any("score the same or higher" in str(v) for v in peers.values()), peers
+    assert "_" not in "".join(k for k in json.loads(agent.run_tool("get_portfolio", {})[0])["core_satellite"] if k.startswith("new"))
+
+    class _R:
+        def __init__(self, text):
+            self.text = text
+
+        def json(self):
+            return {"error": {"message": self.text}}
+    assert "almost used up" in agent._limit_message(_R("tokens per day (TPD)"), 35) and "for today" in agent._limit_message(_R("tokens per day (TPD)"), 3000)
+
+    # Too much data with a long conversation: answered afresh from this question's own findings
+    llm = _FakeLLM([])
+    try:
+        with _with_env(AI_PROVIDER="openai_compatible", AI_BASE_URL=llm.url, AI_MODEL="m"), TestClient(app) as c:
+            real, tries = agent._call, []
+
+            def once(conf, messages, use_tools):
+                tries.append(len(messages))
+                if len(tries) == 1:
+                    raise RuntimeError("That question needed more data than the AI takes at once.")
+                return real(conf, messages, use_tools)
+            agent._call = once
+            llm.replies = [_chat("It's in the data.")]
+            try:
+                r = c.post("/api/ask", json={"question": "Why did Apple move this week?"})
+            finally:
+                agent._call = real
+            assert r.status_code == 200 and r.json()["answer"].startswith("It's in the data."), r.text
+            llm.replies = [_chat("Nobody can know.")]
+            c.post("/api/ask", json={"question": "What will Apple's price be next Friday?"})
+            assert agent.PREDICTION_NOTE in llm.seen[-1][2]["messages"][1]["content"]
+    finally:
+        llm.close()
+
+
 def test_orders_respect_the_cap_and_the_fees():
     """New money never takes one holding (broad index funds apart) above the cap: what it can't take goes to the core
     fund, said so. Each order shows its fee; one whose fee would be too big a share of it is left for next month."""
