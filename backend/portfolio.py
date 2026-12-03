@@ -7,7 +7,7 @@ import pandas as pd
 
 from . import data, db, ledger
 from . import indicators as ind
-from .universe import CORE_FUNDS, FUND_CURRENCIES, default_bucket
+from .universe import CORE_FUNDS, FUND_CURRENCIES, KNOWN_COSTS, default_bucket
 
 
 def positions(extra=None):
@@ -193,6 +193,8 @@ def _cost_of(ticker, inf, settings):
     if mine is not None:
         return {"costRatio": mine, "costFrom": "you"}
     yahoo = inf.get("netExpenseRatio")
+    if yahoo is None and ticker in KNOWN_COSTS:
+        return {"costRatio": KNOWN_COSTS[ticker], "costFrom": "the app"}
     return {"costRatio": yahoo, "costFrom": "Yahoo" if yahoo is not None else None}
 
 

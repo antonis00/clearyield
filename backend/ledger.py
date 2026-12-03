@@ -220,6 +220,21 @@ def add_many(rows):
 
 
 @_serial
+def update(tid, date, shares=None, price=None, amount=None, note="", withheld=None):
+    """Change a transaction (never its ticker or type) if the ledger still adds up with it."""
+    rows = db.q("SELECT * FROM transactions")
+    old = next((r for r in rows if r["id"] == tid), None)
+    if not old:
+        raise LedgerError("That transaction doesn't exist.")
+    date = _valid_date({"ticker": old["ticker"], "date": date}, required=(old["kind"] or "buy") != "buy")
+    if date and dt.date.fromisoformat(date) > dt.date.today():
+        raise LedgerError("The date can't be in the future.")
+    new = {**old, "date": date, "shares": shares, "price": price, "amount": amount, "note": note, "withheld": withheld}
+    replay([new if r["id"] == tid else r for r in rows])
+    db.x("UPDATE transactions SET date=?, shares=?, price=?, amount=?, note=?, withheld=? WHERE id=?", (date, shares, price, amount, note, withheld, tid))
+
+
+@_serial
 def delete_ticker(ticker):
     """Delete every transaction of one holding (purchases, sales and dividends) in one go. Other holdings don't
     depend on them, so the ledger still adds up. Returns how many were deleted."""

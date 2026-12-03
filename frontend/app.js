@@ -183,10 +183,10 @@ const safeHtml = (md, links) => {
 const symLogo = (t, name) => `<span class="symwrap">${logoOf(t, name, "sm")}<span class="sym">${esc(t)}</span></span>`;
 const symCell = (v, r) => `<span class="symwrap">${logoOf(v, r.name)}<span><span class="sym">${esc(v)}</span>${oldMark(r)}<span class="sub">${esc(r.name || "")}</span></span></span>`;
 
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) $("#modal").classList.add("hidden"); });
 function modal(html, onSubmit) {
   const m = $("#modal"); $("#modalCard").innerHTML = html; m.classList.remove("hidden");
   const close = () => m.classList.add("hidden");
-  m.onkeydown = (e) => { if (e.key === "Escape") close(); };
   m.onclick = (e) => { if (e.target === m) close(); };
   $$("[data-close]", m).forEach((b) => b.onclick = close);
   const f = $("form", m);
@@ -501,7 +501,21 @@ async function loadMonth() {
       if (at) $(at).scrollIntoView({ block: "start" });
     }, 600);
   });
+  loadFirstFund(!d.held);
   const mm = $("#monthMatch"); if (mm) mm.onclick = async () => { await matchTargets(clash.match); loadMonth(); };
+}
+// Nothing held yet: a few broad funds, what each holds and costs, and how to make the first purchase
+async function loadFirstFund(show_) {
+  $("#firstFund").classList.toggle("hidden", !show_);
+  if (!show_) return;
+  const d = await api("/api/first-funds").catch(() => null);
+  if (!d) { $("#firstFund").classList.add("hidden"); return; }
+  $("#firstFundBody").innerHTML = `<p class="ff-why">A world fund buys a small piece of thousands of companies at once, so no single company can sink you. Its price still falls in bad years: in 2008 world shares lost about half. Only use money you won't need for many years.</p>
+    <div class="tablewrap"><table><thead><tr><th>Fund</th><th>What it holds</th><th>Traded in</th><th class="num">Cost a year</th><th class="num">On 1,000</th><th>Based in</th></tr></thead><tbody>
+    ${d.funds.map((f) => `<tr class="click" data-stock="${esc(f.ticker)}" tabindex="0"><td><b>${esc(f.ticker)}</b></td><td class="ff-holds">${esc(f.holds)}</td><td>${esc(f.currency)}</td><td class="num">${pct(f.cost, 2, false)}</td><td class="num">${num(f.cost * 1000, 2)}</td><td>${esc(f.base)}</td></tr>`).join("")}</tbody></table></div>
+    <ol class="ff-steps"><li><b>Pick one.</b> One is enough. Choose one traded in a currency your broker handles cheaply.</li><li><b>Check the country.</b> US-based funds can mean extra US taxes if you live outside the US. Irish-based ones usually avoid most of them.</li><li><b>Buy it at your broker,</b> then record it here.</li></ol>
+    <div class="form-row"><a class="btn" href="#portfolio/invest">Plan my first order</a><a class="btn ghost" href="#portfolio/records">I've bought one: record it</a></div>
+    <p class="muted sm">Costs checked ${esc(d.checked)}; confirm on the fund's own page before buying.</p>`;
 }
 async function loadDashboard() {
   loadSetup(); loadMonth();
@@ -1875,12 +1889,15 @@ async function loadPortfolio() {
     { k: "date", label: "Date", fmt: (v) => esc(v || "no date") }, { k: "ticker", label: "Ticker", fmt: (v, r) => symLogo(v, r.name) }, { k: "kind", label: "Type", fmt: (v) => esc(v) },
     { k: "shares", label: "Shares", num: 1, fmt: (v) => (isNum(v) ? num(v, v < 1 ? 4 : 2) : "") },
     { k: "price", label: "Price or amount", num: 1, fmt: (v, r) => (r.kind === "dividend" ? money(r.amount, MAIN_UNIT[curOf[r.ticker]] || (curOf[r.ticker] ?? null)) + (r.withheld ? ` <span class="muted sm">after ${money(r.withheld, MAIN_UNIT[curOf[r.ticker]] || (curOf[r.ticker] ?? null))} withheld</span>` : "") : money(v, curOf[r.ticker] ?? null)) }, { k: "note", label: "Note", fmt: (v) => esc(v || "") },
-    { k: "id", label: "", fmt: (v) => `<button class="btn danger" data-tdel="${v}">Delete</button>` },
+    { k: "id", label: "", fmt: (v) => `<span class="row-actions"><button class="btn ghost sm" data-tedit="${v}">Edit</button> <button class="btn danger" data-tdel="${v}">Delete</button></span>` },
   ], tx, { empty: "Nothing recorded yet." })
-  .afterDraw(() => $$("[data-tdel]", $("#txTable")).forEach((d) => d.onclick = async () => {
+  .afterDraw(() => {
+    $$("[data-tedit]", $("#txTable")).forEach((d) => { d.onclick = () => editTransaction(tx.find((r) => r.id === +d.dataset.tedit), curOf); });
+    $$("[data-tdel]", $("#txTable")).forEach((d) => d.onclick = async () => {
     if (!confirm("Delete this transaction?")) return;
     try { await api(`/api/transactions/${d.dataset.tdel}`, { method: "DELETE" }); loadPortfolio(); } catch (e) { toast(e.message); }
-  }));
+    });
+  });
   $("#pfClosed").innerHTML = p.closed.length ? `<h4>Closed positions</h4><div class="statgrid">${p.closed.map((c) => `<div><span>${esc(c.ticker)}</span><span class="${cls(c.realised + c.dividends)}">${money(c.realised + c.dividends, b, 0)}</span></div>`).join("")}</div>` : "";
   $("#pfNote").textContent = p.note;
   if (!p.performance) { state.charts.pfPerf?.destroy(); delete state.charts.pfPerf; }
@@ -1997,6 +2014,27 @@ function renderCoreSatellite(p) {
   mkChart("csPerf", { type: "line", data: { labels: pf.dates, datasets: [line("Core", pf.coreLine, C("--accent2")), line("Satellite", pf.satelliteLine, C("--accent"))] },
     options: { interaction: { mode: "index", intersect: false }, scales: { x: { ticks: { maxTicksLimit: 6 } } } } });
 }
+// Change a recorded trade or dividend: its ticker and type stay, the rest is checked as when it was recorded
+function editTransaction(r, curOf) {
+  const div = r.kind === "dividend", cur = curOf[r.ticker] || "", unit = (c) => (c ? ` (${esc(c)})` : ""), v = (x) => (isNum(x) ? +Number(x).toFixed(8) : "");
+  modal(`<h3>Edit ${esc(r.kind)} of ${esc(r.ticker)}</h3><form><div class="form-row">
+    ${div ? `<label>Total received${unit(MAIN_UNIT[cur] || cur)}<input type="number" name="amount" step="any" min="0" value="${v(r.amount)}" required></label>
+      <label>Tax withheld${unit(MAIN_UNIT[cur] || cur)}<input type="number" name="withheld" step="any" min="0" value="${v(r.withheld)}"></label>`
+    : `<label>Shares<input type="number" name="shares" step="any" min="0" value="${v(r.shares)}" required></label>
+      <label>Price / share${unit(cur)}<input type="number" name="price" step="any" min="0" value="${v(r.price)}" required></label>`}
+    <label>Date<input type="date" name="date" value="${esc(r.date || "")}" max="${new Date().toLocaleDateString("en-CA")}"></label></div>
+    <label class="block">Note<input name="note" value="${esc(r.note || "")}"></label>
+    <div class="modal-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Save</button></div></form>`,
+  async (f) => {
+    const body = Object.fromEntries(f.entries()), path = `/api/transactions/${r.id}`;
+    const got = await api(path, { method: "PATCH", body: { ...body, check: true } });
+    if (got.ask) {
+      if (!confirm(`${got.ask.join("\n\n")}\n\nNothing is saved yet. Save it anyway?`)) throw new Error("Not saved");
+      await api(path, { method: "PATCH", body });
+    }
+    toast("Saved"); loadPortfolio();
+  });
+}
 // Stocks quoted in a fraction of a currency: prices are in that fraction, dividends in the main currency
 const MINOR = { GBp: 100, GBX: 100, ZAc: 100, ILA: 100, KWF: 1000 };
 const MAIN_UNIT = { GBp: "GBP", GBX: "GBP", ZAc: "ZAR", ILA: "ILS", KWF: "KWD" };
@@ -2031,25 +2069,28 @@ $("#hKind").onchange = () => {
   const dividend = $("#hKind").value === "dividend";
   $("#hSharesWrap").classList.toggle("hidden", dividend);
   $("#hWithheldWrap").classList.toggle("hidden", !dividend);
+  $("#hFeeWrap").classList.toggle("hidden", dividend);
+  $("#hFeeLabel").textContent = `Fee${formQuote ? ` (${MAIN_UNIT[formQuote.currency] || formQuote.currency})` : ""}`;
   const pay = formQuote && (MAIN_UNIT[formQuote.currency] || formQuote.currency);
   $("#hCostLabel").textContent = dividend ? `Total received${pay ? ` (${pay})` : ""}` : "Price / share";
   $("#hWithheldLabel").textContent = `Tax withheld${pay ? ` (${pay})` : ""}`;
 };
 $("#btnAddHolding").onclick = async () => {
   const kind = $("#hKind").value, value = $("#hCost").value;
+  const fee = kind === "dividend" ? "" : $("#hFee").value;
   const figures = kind === "dividend" ? { amount: value, withheld: $("#hWithheld").value } : { shares: $("#hShares").value, price: value };
   // A price far from the market is often the wrong unit, such as pounds for a stock quoted in pence
   if (kind !== "dividend" && formQuote && value && (Number(value) > formQuote.price * 5 || Number(value) < formQuote.price / 5)
       && !confirm(`${value} is far from the latest price of ${num(formQuote.price)} ${formQuote.currency}. Save it anyway?`)) return;
   const btn = $("#btnAddHolding"); btn.disabled = true;  // a double click records it once
   try {
-    const body = { ticker: $("#hTicker").value, kind, date: $("#hDate").value, note: $("#hNote").value, ...figures };
+    const body = { ticker: $("#hTicker").value, kind, date: $("#hDate").value, note: $("#hNote").value, fee, ...figures };
     let saved = await api("/api/transactions", { method: "POST", body: { ...body, check: true } });
     if (saved.ask) {
       if (!confirm(`${saved.ask.join("\n\n")}\n\nNothing is saved yet. Save it anyway?`)) return;
       saved = await api("/api/transactions", { method: "POST", body });
     }
-    ["#hTicker", "#hShares", "#hCost", "#hDate", "#hNote", "#hWithheld"].forEach((id) => $(id).value = ""); $("#hHint").textContent = ""; formQuote = null; toast("Transaction recorded"); loadPortfolio();
+    ["#hTicker", "#hShares", "#hCost", "#hFee", "#hDate", "#hNote", "#hWithheld"].forEach((id) => $(id).value = ""); $("#hHint").textContent = ""; formQuote = null; toast("Transaction recorded"); loadPortfolio();
   } catch (e) { toast(e.message); } finally { btn.disabled = false; hTotal(); }
 };
 // What you're about to record, in money, so a slipped decimal shows before it's saved
@@ -2871,22 +2912,46 @@ async function loadJournal() {
   $("#journalList").innerHTML = j.length ? j.map((e) => `<div class="jentry"><div class="jh">${logoOf(e.ticker, null, "sm")}<span class="sym" style="font-family:var(--mono);font-weight:600">${esc(e.ticker)}</span>
     <span class="pill ${e.action === "buy" || e.action === "add" ? "on" : "warn"}">${esc(e.action)}</span><span class="muted sm">${new Date(e.ts * 1000).toLocaleDateString()} ${e.price ? "@ " + num(e.price) : ""}</span>
     ${e.stop_price ? `<span class="pill">stop ${num(e.stop_price)}</span>` : ""}${e.target_price ? `<span class="pill">target ${num(e.target_price)}</span>` : ""}${e.review_date ? `<span class="pill">review ${esc(e.review_date)}</span>` : ""}
-    ${entryResult(results[e.id])}<span style="margin-left:auto"></span><button class="btn ghost sm" data-out="${e.id}" data-text="${esc(e.outcome || "")}">${e.outcome ? "Edit outcome" : "Record outcome"}</button><button class="btn danger" data-jdel="${e.id}">Delete</button></div>
+    ${entryResult(results[e.id])}<span style="margin-left:auto"></span><button class="btn ghost sm" data-jedit="${e.id}">Edit</button><button class="btn ghost sm" data-out="${e.id}" data-text="${esc(e.outcome || "")}">${e.outcome ? "Edit outcome" : "Record outcome"}</button><button class="btn danger" data-jdel="${e.id}">Delete</button></div>
     ${e.thesis ? `<p><b>Thesis:</b> ${esc(e.thesis)}</p>` : ""}${e.invalidation ? `<p class="muted"><b>Wrong if:</b> ${esc(e.invalidation)}</p>` : ""}${e.outcome ? `<p class="up"><b>Outcome:</b> ${esc(e.outcome)}</p>` : ""}</div>`).join("")
     : `<div class="muted">No entries yet. A decision journal is the best way to learn from your own track record.</div>`;
+  $$("[data-jedit]").forEach((b) => { b.onclick = () => editEntry(j.find((e) => e.id === +b.dataset.jedit)); });
   $$("[data-jdel]").forEach((b) => b.onclick = async () => { if (confirm("Delete this entry?")) { await api(`/api/journal/${b.dataset.jdel}`, { method: "DELETE" }); loadJournal(); } });
   $$("[data-out]").forEach((b) => b.onclick = async () => { const o = prompt("What happened, and what did you learn?", b.dataset.text); if (o !== null) { await api(`/api/journal/${b.dataset.out}`, { method: "PATCH", body: { outcome: o } }); loadJournal(); } });
   table($("#alertTable"), [
     { k: "ticker", label: "Ticker", fmt: (v) => symLogo(v) }, { k: "kind", label: "Condition", fmt: (v) => esc(state.meta.alertKinds[v] || v) },
     { k: "value", label: "Value", num: 1, fmt: (v) => num(v) }, { k: "active", label: "Status", fmt: (v, r) => v ? `<span class="pill on">active</span>` : `<span class="pill warn" title="${esc(r.message)}">triggered</span>` },
-    { k: "message", label: "Last trigger", fmt: (v) => `<span class="muted sm">${esc(v || "")}</span>` }, { k: "id", label: "", fmt: (v) => `<button class="btn danger" data-adel="${v}">Delete</button>` },
+    { k: "message", label: "Last trigger", fmt: (v) => `<span class="muted sm">${esc(v || "")}</span>` }, { k: "id", label: "", fmt: (v) => `<span class="row-actions"><button class="btn ghost sm" data-aedit="${v}">Edit</button> <button class="btn danger" data-adel="${v}">Delete</button></span>` },
   ], a, { empty: "No alerts yet." })
-  .afterDraw(() => $$("[data-adel]").forEach((b) => b.onclick = async () => { await api(`/api/alerts/${b.dataset.adel}`, { method: "DELETE" }); loadJournal(); }));
+  .afterDraw(() => {
+    $$("[data-adel]").forEach((b) => b.onclick = async () => { await api(`/api/alerts/${b.dataset.adel}`, { method: "DELETE" }); loadJournal(); });
+    $$("[data-aedit]").forEach((b) => { b.onclick = () => {
+      const x = a.find((r) => r.id === +b.dataset.aedit);
+      modal(`<h3>Edit alert for ${esc(x.ticker)}</h3><form><div class="form-row"><label>${esc(state.meta.alertKinds[x.kind] || x.kind)}<input type="number" name="value" step="any" min="0" value="${x.value}" required></label></div>
+        <div class="modal-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Save</button></div></form>`,
+      async (f) => { await api(`/api/alerts/${x.id}`, { method: "PATCH", body: { value: f.get("value") } }); toast("Saved"); loadJournal(); });
+    }; });
+  });
 }
+function editEntry(e) {
+  const v = (x) => (isNum(x) ? x : "");
+  modal(`<h3>Edit journal entry: ${esc(e.action)} ${esc(e.ticker)}</h3><form><div class="form-row">
+    <label>Price<input type="number" name="price" step="any" min="0" value="${v(e.price)}"></label><label>Stop price<input type="number" name="stop_price" step="any" min="0" value="${v(e.stop_price)}"></label>
+    <label>Target price<input type="number" name="target_price" step="any" min="0" value="${v(e.target_price)}"></label><label>Review on<input type="date" name="review_date" value="${esc(e.review_date || "")}"></label></div>
+    <label class="block">Thesis<textarea name="thesis" rows="3">${esc(e.thesis || "")}</textarea></label><label class="block">What would prove me wrong<textarea name="invalidation" rows="2">${esc(e.invalidation || "")}</textarea></label>
+    <div class="modal-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Save</button></div></form>`,
+  async (f) => { await api(`/api/journal/${e.id}`, { method: "PATCH", body: Object.fromEntries(f.entries()) }); toast("Saved"); loadJournal(); });
+}
+// A half-written entry survives a reload or a lost connection
+const DRAFT = ["#jTicker", "#jPrice", "#jThesis", "#jInval", "#jStop", "#jTarget", "#jReview"];
+function keepDraft(clear) { try { if (clear) localStorage.removeItem("journalDraft"); else localStorage.setItem("journalDraft", JSON.stringify(DRAFT.map((id) => $(id).value))); } catch { /* not kept */ } }
+DRAFT.forEach((id) => $(id).addEventListener("input", () => keepDraft(false)));
+try { (JSON.parse(localStorage.getItem("journalDraft") || "[]")).forEach((v, i) => { if (v && !$(DRAFT[i]).value) $(DRAFT[i]).value = v; }); } catch { /* none kept */ }
 $("#btnJournalAdd").onclick = async () => {
   if (!$("#jTicker").value.trim()) return toast("Ticker is required");
-  await api("/api/journal", { method: "POST", body: { ticker: $("#jTicker").value, action: $("#jAction").value, price: $("#jPrice").value, thesis: $("#jThesis").value,
-    invalidation: $("#jInval").value, stop_price: $("#jStop").value, target_price: $("#jTarget").value, review_date: $("#jReview").value } });
+  try { await api("/api/journal", { method: "POST", body: { ticker: $("#jTicker").value, action: $("#jAction").value, price: $("#jPrice").value, thesis: $("#jThesis").value,
+    invalidation: $("#jInval").value, stop_price: $("#jStop").value, target_price: $("#jTarget").value, review_date: $("#jReview").value } }); } catch (e) { toast(e.message); return; }
+  keepDraft(true);
   ["#jTicker", "#jPrice", "#jThesis", "#jInval", "#jStop", "#jTarget", "#jReview"].forEach((id) => $(id).value = ""); toast("Journal entry saved"); loadJournal();
 };
 $("#btnAlertAdd").onclick = async () => {

@@ -42,6 +42,7 @@
   <!-- DASHBOARD -->
   <section id="view-dashboard" class="view">
     <div class="card month" id="monthCard"><div id="monthBody"></div></div>
+    <div class="card hidden" id="firstFund"><div class="card-h"><h3>Your first fund</h3><span class="muted sm">Broad, low-cost funds many people start with. Examples, not advice</span></div><div id="firstFundBody"></div></div>
     <div class="card setup hidden" id="setupCard">
       <div class="card-h"><h3>Getting started <span class="muted sm" id="setupLeft"></span></h3><button class="btn ghost sm" id="setupHide">Hide</button></div>
       <ol id="setupSteps" class="setup-steps"></ol>
@@ -372,6 +373,7 @@
         <label id="hSharesWrap">Shares<input type="number" id="hShares" step="any"></label>
         <label><span id="hCostLabel">Price / share</span><input type="number" id="hCost" step="any"></label>
         <label id="hWithheldWrap" class="hidden" title="What the paying country kept before the broker paid you, if your statement shows it: the tax year credits it against your own tax"><span id="hWithheldLabel">Tax withheld</span><input type="number" id="hWithheld" step="any" min="0" placeholder="optional"></label>
+        <label id="hFeeWrap"><span id="hFeeLabel">Fee</span><input type="number" id="hFee" step="any" min="0" placeholder="optional"></label>
         <label>Date<input type="date" id="hDate"></label>
         <label class="grow">Note<input id="hNote"></label>
         <span id="hTotal" class="h-total" aria-live="polite"></span><button class="btn" id="btnAddHolding">Record</button>

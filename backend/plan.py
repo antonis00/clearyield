@@ -112,7 +112,7 @@ def summary(settings, today=None, with_orders=True):
             out["cash"]["free"] = out["cash"]["balance"] - reserved
     except data.DataError:
         out["cash"] = None
-    if with_orders and left > 0 and s.get("positions"):
+    if with_orders and left > 0:
         try:
             d = orders.plan(settings, new_money=left, fractional=True)
             out["thisMonth"].update(orders=[{k: o.get(k) for k in ("ticker", "name", "assetClass", "shares", "value", "currency")} for o in d["orders"]],

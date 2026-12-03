@@ -2,6 +2,8 @@
 
 Edit freely - any Yahoo Finance symbol works in Research even if it is not listed here.
 """
+import re
+
 
 # Single stocks by region, grouped by country within each (the country a stock is listed in; the New York listings
 # of Latin American companies count as their own country). Funds and crypto are kinds of asset, not places.
@@ -325,6 +327,20 @@ def tickers_for(markets):
     for m in markets or UNIVERSE.keys():
         out.extend(UNIVERSE.get(m, {}).keys())
     return list(dict.fromkeys(out))
+
+
+# World and broad funds for someone buying their first one: what each holds, its yearly cost (checked on COSTS_CHECKED:
+# Vanguard's own notice for the all-world fund, fund data sites for the others) and where it's based, which decides the
+# US taxes. Costs stand in for Yahoo's, which lacks them for European funds; yours in Settings stand over both.
+COSTS_CHECKED = "3 December 2026"
+FIRST_FUNDS = [
+    {"ticker": "VWCE.DE", "currency": "EUR", "holds": "Companies from the whole world, rich and developing countries", "cost": 0.0014, "base": "Ireland"},
+    {"ticker": "VWRA.L", "currency": "USD", "holds": "The same fund as VWCE, traded in dollars in London", "cost": 0.0014, "base": "Ireland"},
+    {"ticker": "IWDA.AS", "currency": "EUR", "holds": "Companies from rich countries only", "cost": 0.0020, "base": "Ireland"},
+    {"ticker": "VT", "currency": "USD", "holds": "Companies from the whole world", "cost": 0.0006, "base": "United States"},
+]
+KNOWN_COSTS = {f["ticker"]: f["cost"] for f in FIRST_FUNDS}
+FIRST_FUND_WORDS = re.compile(r"\b(world|global|index|first|which|what|best|etf)\b.*\bfunds?\b|\bfunds?\b.*\b(buy|start|beginner)\b|\b(world|global|index) (etf|fund)", re.I)
 
 
 def search(text, limit=12):

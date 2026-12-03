@@ -132,8 +132,8 @@ def plan(settings, new_money=0.0, sell=False, fractional=False, picks=None):
     if s["incomplete"]:
         out["notes"].append(f"No orders while {', '.join(s['missing'])} has no current data: the weights would be wrong.")
         return out
-    if not s["positions"]:
-        out["notes"].append("Add your holdings first: orders are worked out from what you hold.")
+    if not s["positions"] and (new_money <= 0 or sell):
+        out["notes"].append("You hold nothing yet: enter the amount to invest for your first order.")
         return out
     targets = settings.get("targets") or {}
     tsum = sum(targets.values())
@@ -156,7 +156,7 @@ def plan(settings, new_money=0.0, sell=False, fractional=False, picks=None):
         if waiting >= MIN_ORDER and new_money > 0:
             out["notes"].append(f"Approved orders worth about {waiting:,.0f} {base} are still waiting. This draft spends another {new_money:,.0f} {base} on top of them.")
     total = sum(r["value"] for r in rows)
-    if total <= 0:
+    if total <= 0 and s["positions"]:
         out["notes"].append("Nothing would be left held once the approved orders are done.")
         return out
     classes = sorted(set(targets) | {r["assetClass"] for r in rows})
@@ -164,6 +164,7 @@ def plan(settings, new_money=0.0, sell=False, fractional=False, picks=None):
     val = {c: sum(r["value"] for r in rows if r["assetClass"] == c) for c in classes}
     if not sell and any(val[c] > 0 and tgt[c] == 0 for c in classes):
         out["notes"].append("Something you hold has a 0% target: only selling moves it towards that.")
+    share = lambda c: val[c] / total if total else 0.0  # noqa: E731
     amounts, out["rule"] = _class_amounts(val, tgt, total, new_money, sell)
     # Classes with money to receive and nothing held: the page asks what to buy there
     held_before = {r["assetClass"] for r in rows}
@@ -224,7 +225,7 @@ def plan(settings, new_money=0.0, sell=False, fractional=False, picks=None):
         mine = [r for r in rows if r["assetClass"] == c]
         if not mine:
             if amount > 0:
-                out["notes"].append(f"{c} is under target ({val[c] / total:.0%} of {tgt[c]:.0%}) but you hold nothing there: "
+                out["notes"].append(f"{c} is under target ({share(c):.0%} of {tgt[c]:.0%}) but you hold nothing there: "
                                     f"about {amount:,.0f} {base} would go to one you choose. Enter its ticker to include it.")
             return 0.0
         moved = 0.0
@@ -241,7 +242,7 @@ def plan(settings, new_money=0.0, sell=False, fractional=False, picks=None):
                     part = room
                     if part < MIN_ORDER:
                         continue
-            reason = (f"{c} {val[c] / total:.1%} of the portfolio, target {tgt[c]:.1%}. "
+            reason = (f"{c} {share(c):.1%} of the portfolio, target {tgt[c]:.1%}. "
                       f"{'Sells' if part < 0 else 'Puts'} {abs(amount):,.0f} {base} {'of' if part < 0 else 'into'} {c}"
                       + (f", {abs(part):,.0f} of it here" if abs(abs(amount) - abs(part)) >= MIN_ORDER else "")
                       + (f"; {t} is your choice, since you hold nothing in {c} yet." if not val[c] else
@@ -281,7 +282,7 @@ def plan(settings, new_money=0.0, sell=False, fractional=False, picks=None):
             out["notes"].append(f"{names} reached your {cap:.0%} limit for one holding, and you hold no core fund to take the rest: "
                                 f"{extra:,.0f} {base} is left over.")
     _join_same(out, base, costs)
-    out["classes"] = [{"assetClass": c, "target": tgt[c], "now": val[c] / total,
+    out["classes"] = [{"assetClass": c, "target": tgt[c], "now": share(c),
                        "after": held_after[c] / (total + spent - raised) if total + spent - raised else 0} for c in classes]
     out["spend"] = spent - raised  # buys less sales, in the base currency
     out["left"] = new_money + raised - spent  # cash left over (never negative: buys are capped at what's available)

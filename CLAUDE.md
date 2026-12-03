@@ -164,6 +164,8 @@ Four testers (a beginner, a monthly investor, a phone user, a sceptic) used the 
 
 - **Speed and phone:** the Screener's and Opportunities' scores are kept (`rows:v1:`, per weights and basis): shown at once, scored again in the background past `KEEP_FRESH`, scored before showing past `KEEP_FOR` (`rows_for(keep=)`, `_kept_rows`; never in demo mode); the page says from when (`scannedAt()`). The digest's parts run side by side (`_ahead`); the dashboard's map loads only when in sight. `api()` turns a lost connection into a plain message and draws the page again when the app answers (`wentOffline`). Escape and Back close pop-ups. Phone: Compare's `.cmp-box`, ownership tables scroll in their card, the map swipes with the page until zoomed and a first tap only shows, bigger touch targets. Checked in `test_last_scores_show_at_once_and_refresh_behind`.
 
+- **Editing and the first fund:** `PATCH` on transactions (`ledger.update`, same checks as recording, never the ticker or type), journal entries (`_check_entry`: prices above zero, a buy's stop below and target above) and alerts (`_check_alert`; an edited one is on again). A fee on the record form goes into the price (`_with_fee`). Half-written journal entries are kept (`journalDraft`). With nothing held: the dashboard's Your first fund card (`universe.FIRST_FUNDS`, costs checked on `COSTS_CHECKED`, also used where Yahoo has none), "world fund" searches find them, and `orders.plan` drafts a first order for the ticker named. Checked in `test_records_can_be_edited_and_first_fund` and the walk.
+
 ## Status
 - Every feature passes `tests/test_smoke.py` (demo mode), the browser checks and both walks, and the live values match a raw-Yahoo calculation in `tests/check_live.py`.
 

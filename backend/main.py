@@ -97,7 +97,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 from . import agent, ai, auth, backtest, cash, data, db, firstrun, insights, ledger, logos, mailer, orders, plan, portfolio, scorecheck, simulate, startup, stress, tax, taxlaw, taxreport  # noqa: E402
 from . import indicators as ind  # noqa: E402
-from .universe import COUNTRY_GROUPS, MACRO, REGIONS, UNIVERSE, countries_in, search as uni_search, tickers_for  # noqa: E402
+from .universe import COSTS_CHECKED, COUNTRY_GROUPS, FIRST_FUND_WORDS, FIRST_FUNDS, KNOWN_COSTS, MACRO, REGIONS, UNIVERSE, countries_in, search as uni_search, tickers_for  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("clearyield")
@@ -377,8 +377,12 @@ def meta():
 @app.get("/api/search")
 def search(q: str = ""):
     hits = uni_search(q)
+    if FIRST_FUND_WORDS.search(q):  # "world fund", "which fund should I buy": the broad ones, before Yahoo's look-alikes
+        hits = [*({"ticker": f["ticker"], "name": f["holds"], "market": "ETFs"} for f in FIRST_FUNDS), *(h for h in hits if h["ticker"] not in KNOWN_COSTS)]
     known = {h["ticker"] for h in hits}
     hits += [h for h in data.search_symbols(q) if h["ticker"] not in known]
+    if FIRST_FUND_WORDS.search(q):
+        return ok(hits[:12])  # a question about funds isn't a stock screen
     raw = T(q)
     # Words the Screener's keyword rules read ("cheap", "banks", "dividend", in any case) are offered as a screen; first
     # when every word was understood, so "CHEAP" isn't taken for a symbol, and after the stocks when some weren't
@@ -880,20 +884,33 @@ def _record(body):
             _hist_or_404(t, "1y")
         if body.get("check") and (ask := _entry_concerns(t, kind, body.get("date", ""), shares, price, amount)):
             return ok({"id": None, "ask": ask})  # the page asks, then sends it again without `check`
+        if kind != "dividend" and body.get("fee") not in (None, "", 0):
+            price = _with_fee(t, kind, shares, price, _number(body, "fee"))
         tid = ledger.add(t, kind, body.get("date", ""), shares, price, amount, body.get("note", ""), withheld)
         return ok({"id": tid, "warning": _price_warning(t, kind, body.get("date", ""), price, "Saved, but check")})
     except ledger.LedgerError as e:
         raise HTTPException(400, str(e))
 
 
+def _with_fee(t, kind, shares, price, fee):
+    """The broker's fee (in the main currency) folded into the price, as an approved order's is: a buy costs more, a
+    sale brings in less."""
+    if fee < 0 or not shares > 0:
+        raise HTTPException(400, "The fee must be zero or more.")
+    per = fee * data.MINOR_UNITS.get(data.info(t).get("currency"), (None, 1.0))[1] / shares
+    if kind == "sell" and per >= price:
+        raise HTTPException(400, "The fee is more than the sale brought in.")
+    return price + per if kind == "buy" else price - per
+
+
 PRICE_SLACK = 0.10  # how far outside the day's low-high range a recorded price may be before it's queried
 
 
-def _entry_concerns(t, kind, date, shares, price, amount):
+def _entry_concerns(t, kind, date, shares, price, amount, skip=None):
     """What to ask about before saving a trade: one just like it is recorded already, or its price looks wrong."""
     out, date = [], str(date or "")
     same = lambda a, b: (a is None and b is None) or (a is not None and b is not None and abs(a - b) < 1e-9)  # noqa: E731
-    if any(r["ticker"] == t and r["kind"] == kind and (r["date"] or "") == date and same(r["shares"], shares)
+    if any(r["id"] != skip and r["ticker"] == t and r["kind"] == kind and (r["date"] or "") == date and same(r["shares"], shares)
            and same(r["price"], price) and same(r["amount"], amount) for r in ledger.transactions()):
         out.append(f"You already recorded exactly this {'dividend' if kind == 'dividend' else 'purchase' if kind == 'buy' else 'sale'} of {t}.")
     if w := _price_warning(t, kind, date, price):
@@ -948,6 +965,33 @@ def import_transactions(body: dict = Body(...)):
         return ok({"added": ledger.add_many(rows)})
     except ledger.LedgerError as e:
         raise HTTPException(400, str(e))
+
+
+@app.get("/api/first-funds")
+def first_funds():
+    return ok({"funds": FIRST_FUNDS, "checked": COSTS_CHECKED})
+
+
+@app.patch("/api/transactions/{tid}")
+def edit_transaction(tid: int, body: dict = Body(...)):
+    """Change a recorded trade or dividend, if the ledger still adds up with the change. `check` asks first, as recording does."""
+    old = next((r for r in ledger.transactions() if r["id"] == tid), None)
+    if not old:
+        raise HTTPException(404, "That transaction doesn't exist.")
+    kind = old["kind"] or "buy"
+    if kind == "dividend":
+        f = {"shares": None, "price": None, "amount": _number(body, "amount"),
+             "withheld": _number(body, "withheld") if body.get("withheld") not in (None, "") else None}
+    else:
+        f = {"shares": _number(body, "shares"), "price": _number(body, "price"), "amount": None, "withheld": None}
+    date = str(body.get("date") or "")
+    if body.get("check") and (ask := _entry_concerns(old["ticker"], kind, date, f["shares"], f["price"], f["amount"], tid)):
+        return ok({"ask": ask})
+    try:
+        ledger.update(tid, date, note=str(body.get("note") or ""), **f)
+    except ledger.LedgerError as e:
+        raise HTTPException(400, str(e))
+    return ok({"ok": True})
 
 
 @app.delete("/api/transactions/ticker/{ticker}")
@@ -1144,10 +1188,29 @@ def journal():
     return ok(db.q("SELECT * FROM journal ORDER BY ts DESC"))
 
 
+def _check_entry(body):
+    """Prices above zero, and for a buy a stop below the price and a target above it: anything else fires at once."""
+    n = {k: _number(body, k) if body.get(k) not in (None, "") else None for k in ("price", "stop_price", "target_price")}
+    for k, v in n.items():
+        if v is not None and v <= 0:
+            raise HTTPException(400, f"The {k.replace('_price', '')} {'must be' if k == 'price' else 'price must be'} more than zero.")
+    if body.get("action", "buy") in ("buy", "add") and n["price"]:
+        if n["stop_price"] and n["stop_price"] >= n["price"]:
+            raise HTTPException(400, "The stop price must be below the price you paid.")
+        if n["target_price"] and n["target_price"] <= n["price"]:
+            raise HTTPException(400, "The target price must be above the price you paid.")
+    if body.get("review_date"):
+        try:
+            dt.date.fromisoformat(str(body["review_date"]))
+        except ValueError:
+            raise HTTPException(400, "The review date must be a date.")
+
+
 @app.post("/api/journal")
 def journal_add(body: dict = Body(...)):
     def num(k):
         return _number(body, k) if body.get(k) not in (None, "") else None
+    _check_entry(body)
     t, settings = _ticker(body), db.get_settings()
     try:
         _, _, sc = insights.evaluate_ticker(t, settings)
@@ -1168,7 +1231,16 @@ def journal_scorecard():
 
 @app.patch("/api/journal/{jid}")
 def journal_update(jid: int, body: dict = Body(...)):
-    db.x("UPDATE journal SET outcome=? WHERE id=?", (body.get("outcome", ""), jid))
+    if "outcome" in body:
+        db.x("UPDATE journal SET outcome=? WHERE id=?", (body.get("outcome", ""), jid))
+    if "thesis" in body:  # the whole entry, as edited; its day, score and benchmark stay those of the decision
+        rows = db.q("SELECT action FROM journal WHERE id=?", (jid,))
+        if not rows:
+            raise HTTPException(404, "That entry doesn't exist.")
+        _check_entry({**body, "action": rows[0]["action"]})
+        n = lambda k: _number(body, k) if body.get(k) not in (None, "") else None  # noqa: E731
+        db.x("UPDATE journal SET price=?, thesis=?, invalidation=?, stop_price=?, target_price=?, review_date=? WHERE id=?",
+             (n("price"), body.get("thesis", ""), body.get("invalidation", ""), n("stop_price"), n("target_price"), body.get("review_date", ""), jid))
     return ok({"ok": True})
 
 
@@ -1184,11 +1256,29 @@ def alerts():
     return ok(db.q("SELECT * FROM alerts ORDER BY active DESC, created DESC"))
 
 
+def _check_alert(kind, value):
+    if value <= 0 or (kind in ("rsi_above", "rsi_below", "score_below") and value > 100):
+        raise HTTPException(400, "The value must be more than zero." if value <= 0 else "The value must be 100 or less.")
+
+
+@app.patch("/api/alerts/{aid}")
+def alert_edit(aid: int, body: dict = Body(...)):
+    """Change an alert's value; a triggered one is switched on again."""
+    rows = db.q("SELECT kind FROM alerts WHERE id=?", (aid,))
+    if not rows:
+        raise HTTPException(404, "That alert doesn't exist.")
+    value = _number(body, "value")
+    _check_alert(rows[0]["kind"], value)
+    db.x("UPDATE alerts SET value=?, active=1, triggered=NULL, message=NULL, dismissed=0 WHERE id=?", (value, aid))
+    return ok({"ok": True})
+
+
 @app.post("/api/alerts")
 def alert_add(body: dict = Body(...)):
     if body.get("kind") not in insights.ALERT_KINDS:
         raise HTTPException(400, "Unknown alert kind")
     t, value = _ticker(body), _number(body, "value")
+    _check_alert(body["kind"], value)
     _hist_or_404(t, "1y")
     aid = db.x("INSERT INTO alerts (ticker, kind, value, created) VALUES (?,?,?,?)", (t, body["kind"], value, time.time()))
     return ok({"id": aid})

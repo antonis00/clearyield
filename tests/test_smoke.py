@@ -76,7 +76,7 @@ def test_all():
             assert c.post("/api/backtest", json={"ticker": "MSFT", "strategy": strat}).status_code == 400, strat
         assert set(c.get("/api/meta").json()["strategies"]) == {"buy_hold", "dca"}
 
-        assert c.post("/api/journal", json={"ticker": "AAPL", "action": "buy", "price": 150, "thesis": "x",
+        assert c.post("/api/journal", json={"ticker": "AAPL", "action": "watch", "price": 150, "thesis": "x",
                                             "stop_price": 1e9, "review_date": "2000-01-01"}).status_code == 200
         assert c.post("/api/alerts", json={"ticker": "AAPL", "kind": "price_above", "value": 0.01}).status_code == 200
         dg = c.get("/api/digest").json()
@@ -1618,9 +1618,9 @@ def test_journal_stops_work_for_any_ticker():
     from backend.main import app
     _reset()
     with TestClient(app) as c:
-        c.post("/api/journal", json={"ticker": "MSFT", "action": "buy", "price": 100, "stop_price": 1e9})
-        c.post("/api/journal", json={"ticker": "NVDA", "action": "buy", "price": 100, "target_price": 0.01})
-        c.post("/api/journal", json={"ticker": "AMD", "action": "buy", "price": 100, "stop_price": 1e9})
+        c.post("/api/journal", json={"ticker": "MSFT", "action": "watch", "price": 100, "stop_price": 1e9})
+        c.post("/api/journal", json={"ticker": "NVDA", "action": "watch", "price": 100, "target_price": 0.01})
+        c.post("/api/journal", json={"ticker": "AMD", "action": "watch", "price": 100, "stop_price": 1e9})
         jid = [j for j in c.get("/api/journal").json() if j["ticker"] == "AMD"][0]["id"]
         c.patch(f"/api/journal/{jid}", json={"outcome": "sold"})
         items = c.get("/api/digest").json()["items"]
@@ -6211,6 +6211,63 @@ def test_last_scores_show_at_once_and_refresh_behind():
         settled()
         insights._quick_row, data.DEMO, insights.KEEP_FRESH, insights.KEEP_FOR = real
         db.cache_clear()
+
+
+def test_records_can_be_edited_and_first_fund():
+    """Trades, dividends, journal entries and alerts can be changed, with the checks recording makes; a fee goes into
+    the price; someone holding nothing finds a broad fund and gets a first order."""
+    import datetime as dt
+
+    from backend import data
+    _reset()
+    with TestClient(app) as c:
+        # Nothing held: the fund guide, the search and the first order
+        g = c.get("/api/first-funds").json()
+        assert [f["ticker"] for f in g["funds"]][0] == "VWCE.DE" and all(0 < f["cost"] < 0.005 for f in g["funds"]) and g["checked"]
+        for q in ("world fund", "index fund", "which fund should I buy", "global etf"):
+            assert c.get("/api/search", params={"q": q}).json()[0]["ticker"] == "VWCE.DE", q
+        assert c.get("/api/search", params={"q": "Apple"}).json()[0]["ticker"] == "AAPL"
+        c.post("/api/settings", json={"base_currency": "USD", "targets": {"ETFs": 100, "Stocks": 0, "Crypto": 0}, "plan": {"monthly": 0}})
+        d = c.post("/api/orders/plan", json={"new_money": 300, "fractional": True}).json()
+        assert not d["orders"] and d["empty"][0]["assetClass"] == "ETFs" and abs(d["empty"][0]["amount"] - 300) < 0.01
+        d = c.post("/api/orders/plan", json={"new_money": 300, "fractional": True, "picks": {"ETFs": "SPY"}}).json()
+        assert len(d["orders"]) == 1 and abs(d["orders"][0]["value"] - 300) < 1 and d["classes"][0]["now"] == 0
+
+        close = data.history("SPY", "1y")["Close"]
+        px, day = float(close.iloc[-1]), close.index[-1].strftime("%Y-%m-%d")
+        tid = c.post("/api/transactions", json={"ticker": "SPY", "kind": "buy", "date": day, "shares": 10, "price": px, "fee": 5}).json()["id"]
+        row = lambda i: next(r for r in c.get("/api/transactions").json() if r["id"] == i)  # noqa: E731
+        assert abs(row(tid)["price"] - (px + 0.5)) < 1e-9, "a 5 fee over 10 shares"
+        patch = lambda i, **b: c.patch(f"/api/transactions/{i}", json=b)  # noqa: E731
+        assert patch(tid, shares=12, price=px, date=day, note="fixed").json() == {"ok": True}
+        assert (row(tid)["shares"], row(tid)["price"], row(tid)["note"]) == (12, px, "fixed")
+        assert "Check the price" in patch(tid, shares=12, price=px * 100, date=day, check=True).json()["ask"][0] and row(tid)["price"] == px
+        assert "ask" not in patch(tid, shares=12, price=px, date=day, check=True).json(), "not a double of itself"
+        sid = c.post("/api/transactions", json={"ticker": "SPY", "kind": "sell", "date": day, "shares": 5, "price": px, "fee": 5}).json()["id"]
+        assert abs(row(sid)["price"] - (px - 1)) < 1e-9
+        assert patch(tid, shares=3, price=px, date=day).status_code == 400 and row(tid)["shares"] == 12, "a later sale needs them"
+        assert patch(tid, shares=12, price=px, date="2999-01-01").status_code == 400 and patch(9999, shares=1, price=1, date=day).status_code == 404
+        did = c.post("/api/transactions", json={"ticker": "SPY", "kind": "dividend", "date": day, "amount": 4}).json()["id"]
+        assert patch(did, amount=6, withheld=1, date=day).json() == {"ok": True} and (row(did)["amount"], row(did)["withheld"]) == (6, 1)
+
+        j = lambda **b: c.post("/api/journal", json={"ticker": "SPY", "action": "buy", "price": 100, **b})  # noqa: E731
+        assert j(price=-5).status_code == 400 and j(stop_price=110).status_code == 400 and j(target_price=90).status_code == 400
+        jid = j(stop_price=90, target_price=120, thesis="one").json()["id"]
+        assert c.patch(f"/api/journal/{jid}", json={"outcome": "sold"}).json() == {"ok": True}
+        assert c.patch(f"/api/journal/{jid}", json={"thesis": "two", "price": "100", "stop_price": "85", "target_price": "", "review_date": ""}).json() == {"ok": True}
+        e = c.get("/api/journal").json()[0]
+        assert (e["thesis"], e["stop_price"], e["target_price"], e["outcome"]) == ("two", 85, None, "sold")
+        assert c.patch(f"/api/journal/{jid}", json={"thesis": "x", "price": 100, "stop_price": 200}).status_code == 400
+
+        al = lambda **b: c.post("/api/alerts", json={"ticker": "SPY", "kind": "price_above", "value": 1, **b})  # noqa: E731
+        assert al(value=-70).status_code == 400 and al(kind="rsi_above", value=150).status_code == 400
+        aid = al().json()["id"]
+        c.post("/api/alerts/check")
+        assert c.get("/api/alerts").json()[0]["active"] == 0
+        assert c.patch(f"/api/alerts/{aid}", json={"value": px * 9}).json() == {"ok": True}
+        x = c.get("/api/alerts").json()[0]
+        assert x["active"] == 1 and x["triggered"] is None and x["value"] == px * 9, "changed, and on again"
+    assert dt is not None
 
 
 def test_orders_respect_the_cap_and_the_fees():

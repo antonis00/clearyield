@@ -629,6 +629,10 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   await p.fill("#hCost", "100"); const hTot = await txt("#hTotal");
   expect("portfolio: a comma in a number is a decimal point, never dropped, and the total shows before saving", commas.join("|") === "0.3||2.5" && /2\.5 × .*100.* = .*250/.test(hTot), JSON.stringify({ commas, hTot }));
   await p.fill("#hShares", ""); await p.fill("#hCost", "");
+  // Every transaction can be edited; Escape closes the pop-up without saving
+  await p.locator("#txTable [data-tedit]").first().click(); await p.waitForTimeout(300);
+  const ed = await txt("#modalCard h3"); await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+  expect("portfolio: a transaction opens to edit, and Escape closes it", /^Edit (buy|sell|dividend) of /.test(ed) && await p.evaluate(() => document.querySelector("#modal").classList.contains("hidden")), ed);
   expect("portfolio: + Record a transaction opens Records & tax", (await p.evaluate(() => location.hash)) === "#portfolio/records");
   // Your plan: the month's money at the top of Invest this month, the goal's chance in Your plan
   await pfTab("invest");
