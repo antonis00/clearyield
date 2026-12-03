@@ -2986,8 +2986,9 @@ function loadSettings() {
   loadSetup();  // whether to offer the hidden checklist back
   const s = state.meta.settings;
   taxResOptions($("#sTaxRes"), s.tax_residence);
-  $("#weightSliders").innerHTML = Object.entries(s.weights).map(([k, v]) => `<div class="wrow"><label>${esc(k)} ${factorInfo(k)}</label><input type="range" name="weight-${esc(k)}" min="0" max="100" value="${Math.round(v * 100)}" data-w="${esc(k)}"><span>${Math.round(v * 100)}%</span></div>`).join("");
-  $$("[data-w]").forEach((r) => r.oninput = () => r.nextElementSibling.textContent = r.value + "%");
+  $("#weightSliders").innerHTML = Object.entries(wholeShares(s.weights)).map(([k, v]) => `<div class="wrow"><label>${esc(k)} ${factorInfo(k)}</label><input type="range" name="weight-${esc(k)}" min="0" max="100" value="${v}" data-w="${esc(k)}"><span>${v}%</span></div>`).join("");
+  weightMix = { ...wholeShares(s.weights) }; weightLast = { ...weightMix };
+  $$("[data-w]").forEach((r) => { r.oninput = () => moveWeight(r.dataset.w, Number(r.value)); });
   $("#sBase").value = s.base_currency; $("#sRf").value = (s.risk_free_rate * 100).toFixed(2); $("#sBench").value = s.benchmark;
   $("#targetInputs").innerHTML = Object.entries(s.targets).map(([k, v]) => `<label>${esc(k)} %<input type="number" name="target-${esc(k)}" data-tgt="${esc(k)}" value="${esc(v)}"></label>`).join("");
   $("#sCore").value = s.core_target;
@@ -3037,6 +3038,34 @@ $("#sStartup").onchange = async () => {
 // card can say when something is unsaved. Theme, custom tiles and backups apply at once and aren't part of it.
 // Two paths on the same Windows drive (C:\\... and C:\\...): a backup copy there doesn't survive the disk failing
 const sameDrive = (a, b) => /^[a-z]:/i.test(a || "") && (a || "").slice(0, 2).toLowerCase() === (b || "").slice(0, 2).toLowerCase();
+// Factor weights always add up to 100%: the one you move stays where you put it, and the others share what's left,
+// keeping their sizes relative to each other (one at 0 stays at 0)
+let weightMix = {}, weightLast = {};  // the mix on show, unrounded; and the last sizes, for when one takes everything
+function wholeShares(w) {  // whole percentages that add up to exactly 100
+  const sum = Object.values(w).reduce((a, b) => a + b, 0) || 1, parts = Object.entries(w).map(([k, v]) => ({ k, x: (v / sum) * 100 }));
+  return roundTo(parts, 100);
+}
+function roundTo(parts, total) {  // rounded down, then the largest remainders take the points still missing
+  const out = Object.fromEntries(parts.map(({ k, x }) => [k, Math.floor(x + 1e-9)]));
+  const short = Math.round(total - Object.values(out).reduce((a, b) => a + b, 0));
+  [...parts].sort((a, b) => (b.x - out[b.k]) - (a.x - out[a.k])).slice(0, Math.max(0, short)).forEach(({ k }) => { out[k] += 1; });
+  return out;
+}
+function moveWeight(key, value) {
+  const others = Object.keys(weightMix).filter((k) => k !== key), left = 100 - value;
+  let from = weightMix, sum = others.reduce((a, k) => a + from[k], 0);
+  if (sum <= 0) { from = weightLast; sum = others.reduce((a, k) => a + (from[k] || 0), 0); }
+  const next = { ...weightMix, [key]: value };
+  others.forEach((k) => { next[k] = sum > 0 ? (left * (from[k] || 0)) / sum : left / others.length; });
+  if (left > 0) weightLast = { ...next };
+  weightMix = next;
+  showWeights(key);
+}
+function showWeights(moved) {  // the moved one exactly as set; the others rounded to share exactly what's left
+  const parts = Object.entries(weightMix).filter(([k]) => k !== moved).map(([k, x]) => ({ k, x }));
+  const shown = { ...roundTo(parts, 100 - (moved ? weightMix[moved] : 0)), ...(moved ? { [moved]: weightMix[moved] } : {}) };
+  $$("[data-w]").forEach((r) => { r.value = shown[r.dataset.w]; r.nextElementSibling.textContent = `${shown[r.dataset.w]}%`; });
+}
 function settingsShown() {
   const num = (v) => (String(v).trim() === "" ? null : Math.round(Number(v) * 1e6) / 1e6), set = (a) => [...a].sort();
   return { base: $("#sBase").value, rf: num($("#sRf").value), bench: $("#sBench").value.trim().toUpperCase() || "SPY",
@@ -3049,7 +3078,7 @@ function settingsShown() {
 function settingsSaved() {
   const s = state.meta.settings, num = (v) => Math.round(Number(v) * 1e6) / 1e6;
   return { base: s.base_currency, rf: num((s.risk_free_rate * 100).toFixed(2)), bench: s.benchmark,
-    w: Object.values(s.weights).map((v) => Math.round(v * 100)), tg: Object.values(s.targets).map(num), core: num(s.core_target),
+    w: Object.values(wholeShares(s.weights)), tg: Object.values(s.targets).map(num), core: num(s.core_target),
     regions: [...(s.regions || state.meta.regions)].sort(), tiles: [...s.dashboard_tiles].sort(),
     email: s.alert_email || "", emailOn: !!s.email_alerts, taxRes: s.tax_residence || "", copyDir: s.backup_copy_dir || "", privacy: !!s.ai_privacy,
     maxHold: num(s.max_holding ?? 10), fees: [s.costs?.fixed || 0, (s.costs?.pct || 0) * 100, (s.costs?.fx_pct || 0) * 100, (s.costs?.max_drag ?? 0.01) * 100].map(num), basis: s.score_basis || "fixed" };
@@ -3125,7 +3154,7 @@ $("#btnAddTile").onclick = async () => {
   finally { btn.disabled = false; }
 };
 ["#ctTicker", "#ctName"].forEach((id) => $(id).onkeydown = (e) => { if (e.key === "Enter") $("#btnAddTile").click(); });
-$("#btnBalanced").onclick = () => { $$("[data-w]").forEach((r) => { r.value = 20; r.nextElementSibling.textContent = "20%"; }); markUnsaved(); };
+$("#btnBalanced").onclick = () => { weightMix = Object.fromEntries(Object.keys(weightMix).map((k) => [k, 20])); weightLast = { ...weightMix }; showWeights(); markUnsaved(); };
 // The sidebar's status icons: lit green when a service is in use, greyed when it isn't. The logos are files in
 // frontend/icons, so the real ones can replace the stand-ins without touching the code.
 const statusIcon = (on, img, alt, tip) => `<span class="st ${on ? "on" : "off"}" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}" data-icon="${esc(alt)}"><i style="--icon: url('/static/icons/${img}')"></i></span>`;

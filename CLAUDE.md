@@ -168,6 +168,8 @@ Four testers (a beginner, a monthly investor, a phone user, a sceptic) used the 
 
 - **Tidied:** Bollinger off and RSI/MACD folded (`indOpen()`) until asked for; the dashboard's Opportunity map has Hide/Show (`dashOppHidden`); Simulate opens on the portfolio mix; unrecorded dividends come after the record form; small earnings show four decimals (`eps`); a rising VIX is red and yields and currencies neutral on the tiles (`tileMove`); a new alert starts 10% above the price; quarterly growth is labelled; holders' changes next to a split are left out (`own:v2:`).
 
+- **Factor weights** always add up to 100% on screen (`moveWeight`, `showWeights`, `wholeShares`): the moved one stays, the others share the rest in proportion, and saving changes nothing (it used to rescale an 80 to 50 silently).
+
 ## Status
 - Every feature passes `tests/test_smoke.py` (demo mode), the browser checks and both walks, and the live values match a raw-Yahoo calculation in `tests/check_live.py`.
 

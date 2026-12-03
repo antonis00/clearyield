@@ -1084,7 +1084,18 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   // ---- Settings
   await nav("settings");
   const startBase = await p.inputValue("#sBase");
-  await p.selectOption("#sBase", startBase === "USD" ? "EUR" : "USD"); await p.locator("[data-w='value']").fill("60"); await saveSettings();
+  await p.selectOption("#sBase", startBase === "USD" ? "EUR" : "USD"); await p.locator("[data-w='value']").fill("80");
+  // The weight you set is the weight you get: the others share the rest, the total stays 100, saving changes nothing
+  const shownW = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-w]")].map((r) => [r.dataset.w, Number(r.value)])));
+  const w80 = await shownW();
+  await p.locator("[data-w='risk']").fill("100"); const w100 = await shownW();
+  await p.locator("[data-w='risk']").fill("40"); const w40 = await shownW();
+  const weightSum = (w) => Object.values(w).reduce((x, y) => x + y, 0);
+  expect("settings: a factor weight stays where you put it and the others share the rest, always 100%", w80.value === 80 && w80.quality === 5 && w100.risk === 100 && w100.value === 0
+    && w40.risk === 40 && w40.value > 40 && [w80, w100, w40].every((w) => weightSum(w) === 100), JSON.stringify([w80, w100, w40]));
+  await p.locator("[data-w='value']").fill("60"); const before60 = await shownW(); await saveSettings();
+  const after60 = await p.evaluate(async () => (await (await fetch("/api/settings")).json()).weights);
+  expect("settings: saving keeps the weights as shown", Object.entries(before60).every(([k, v]) => Math.abs(after60[k] * 100 - v) < 1e-6) && before60.value === 60, JSON.stringify([before60, after60]));
   expect("settings: saved and weights normalised", /Saved/.test(await txt("#settingsMsg")));
   // Regions you follow: unfollowing one takes it out of the Screener's markets and countries; following it again brings it back
   const followedNow = MODE === "live" ? 2 : 5;  // live follows two (set at the start)
