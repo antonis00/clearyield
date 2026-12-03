@@ -2986,9 +2986,11 @@ function loadSettings() {
   loadSetup();  // whether to offer the hidden checklist back
   const s = state.meta.settings;
   taxResOptions($("#sTaxRes"), s.tax_residence);
-  $("#weightSliders").innerHTML = Object.entries(wholeShares(s.weights)).map(([k, v]) => `<div class="wrow"><label>${esc(k)} ${factorInfo(k)}</label><input type="range" name="weight-${esc(k)}" min="0" max="100" value="${v}" data-w="${esc(k)}"><span>${v}%</span></div>`).join("");
+  $("#weightSliders").innerHTML = Object.entries(wholeShares(s.weights)).map(([k, v]) => `<div class="wrow"><label>${esc(k)} ${factorInfo(k)}</label><input type="range" name="weight-${esc(k)}" min="0" max="100" value="${v}" data-w="${esc(k)}"><span>${v}%</span><button type="button" class="lock" data-lock="${esc(k)}"></button></div>`).join("");
   weightMix = { ...wholeShares(s.weights) }; weightLast = { ...weightMix };
   $$("[data-w]").forEach((r) => { r.oninput = () => moveWeight(r.dataset.w, Number(r.value)); });
+  $$("[data-lock]").forEach((b) => { b.onclick = () => lockWeight(b.dataset.lock); });
+  showLocks();
   $("#sBase").value = s.base_currency; $("#sRf").value = (s.risk_free_rate * 100).toFixed(2); $("#sBench").value = s.benchmark;
   $("#targetInputs").innerHTML = Object.entries(s.targets).map(([k, v]) => `<label>${esc(k)} %<input type="number" name="target-${esc(k)}" data-tgt="${esc(k)}" value="${esc(v)}"></label>`).join("");
   $("#sCore").value = s.core_target;
@@ -3051,8 +3053,13 @@ function roundTo(parts, total) {  // rounded down, then the largest remainders t
   [...parts].sort((a, b) => (b.x - out[b.k]) - (a.x - out[a.k])).slice(0, Math.max(0, short)).forEach(({ k }) => { out[k] += 1; });
   return out;
 }
+// A locked weight keeps its number while the others move; with only one left unlocked there's nothing to share with
+let weightLocks = new Set();
+const lockedSum = (but) => [...weightLocks].reduce((a, k) => a + (k === but ? 0 : weightMix[k]), 0);
 function moveWeight(key, value) {
-  const others = Object.keys(weightMix).filter((k) => k !== key), left = 100 - value;
+  value = Math.min(value, 100 - lockedSum(key));  // the locked ones keep theirs
+  const others = Object.keys(weightMix).filter((k) => k !== key && !weightLocks.has(k)), left = 100 - value - lockedSum(key);
+  if (!others.length) { showWeights(); return; }
   let from = weightMix, sum = others.reduce((a, k) => a + from[k], 0);
   if (sum <= 0) { from = weightLast; sum = others.reduce((a, k) => a + (from[k] || 0), 0); }
   const next = { ...weightMix, [key]: value };
@@ -3061,10 +3068,29 @@ function moveWeight(key, value) {
   weightMix = next;
   showWeights(key);
 }
-function showWeights(moved) {  // the moved one exactly as set; the others rounded to share exactly what's left
-  const parts = Object.entries(weightMix).filter(([k]) => k !== moved).map(([k, x]) => ({ k, x }));
-  const shown = { ...roundTo(parts, 100 - (moved ? weightMix[moved] : 0)), ...(moved ? { [moved]: weightMix[moved] } : {}) };
+function showWeights(moved) {  // the moved and locked ones exactly as set; the others rounded to share exactly what's left
+  const kept = Object.fromEntries(Object.entries(weightMix).filter(([k]) => k === moved || weightLocks.has(k)));
+  const parts = Object.entries(weightMix).filter(([k]) => !(k in kept)).map(([k, x]) => ({ k, x }));
+  const shown = { ...roundTo(parts, 100 - Object.values(kept).reduce((a, x) => a + x, 0)), ...kept };
   $$("[data-w]").forEach((r) => { r.value = shown[r.dataset.w]; r.nextElementSibling.textContent = `${shown[r.dataset.w]}%`; });
+}
+function lockWeight(key) {
+  weightMix = Object.fromEntries($$("[data-w]").map((r) => [r.dataset.w, Number(r.value)]));  // as shown, so a locked one is a whole number
+  if (Object.values(weightMix).some((x) => x > 0)) weightLast = { ...weightMix };
+  if (!weightLocks.delete(key)) weightLocks.add(key);
+  showLocks();
+}
+function showLocks() {
+  const free = Object.keys(weightMix).filter((k) => !weightLocks.has(k));
+  $$("[data-lock]").forEach((b) => {
+    const k = b.dataset.lock, on = weightLocks.has(k);
+    b.setAttribute("aria-pressed", on);
+    b.setAttribute("aria-label", `${on ? "Unlock" : "Lock"} ${k}`);
+    b.title = on ? "Locked: keeps its number while the others move. Click to unlock" : "Lock: keeps its number while the others move";
+    b.innerHTML = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="${on ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.4"/><path d="${on ? "M5 7V5a3 3 0 0 1 6 0v2" : "M5 7V4.5a3 3 0 0 1 5.8-1.1"}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+  });
+  $$("[data-w]").forEach((r) => { r.disabled = weightLocks.has(r.dataset.w) || free.length < 2; });
+  $("#lockNote").textContent = free.length < 2 && weightLocks.size ? "Unlock one more to move anything: the five must add up to 100%." : "";
 }
 function settingsShown() {
   const num = (v) => (String(v).trim() === "" ? null : Math.round(Number(v) * 1e6) / 1e6), set = (a) => [...a].sort();
@@ -3154,7 +3180,7 @@ $("#btnAddTile").onclick = async () => {
   finally { btn.disabled = false; }
 };
 ["#ctTicker", "#ctName"].forEach((id) => $(id).onkeydown = (e) => { if (e.key === "Enter") $("#btnAddTile").click(); });
-$("#btnBalanced").onclick = () => { weightMix = Object.fromEntries(Object.keys(weightMix).map((k) => [k, 20])); weightLast = { ...weightMix }; showWeights(); markUnsaved(); };
+$("#btnBalanced").onclick = () => { weightMix = Object.fromEntries(Object.keys(weightMix).map((k) => [k, 20])); weightLast = { ...weightMix }; weightLocks.clear(); showWeights(); showLocks(); markUnsaved(); };
 // The sidebar's status icons: lit green when a service is in use, greyed when it isn't. The logos are files in
 // frontend/icons, so the real ones can replace the stand-ins without touching the code.
 const statusIcon = (on, img, alt, tip) => `<span class="st ${on ? "on" : "off"}" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}" data-icon="${esc(alt)}"><i style="--icon: url('/static/icons/${img}')"></i></span>`;

@@ -1095,6 +1095,15 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   const weightSum = (w) => Object.values(w).reduce((x, y) => x + y, 0);
   expect("settings: a factor weight stays where you put it and the others share the rest, always 100%", w80.value === 80 && w80.quality === 5 && w100.risk === 100 && w100.value === 0
     && w40.risk === 40 && w40.value > 40 && [w80, w100, w40].every((w) => weightSum(w) === 100), JSON.stringify([w80, w100, w40]));
+  // A locked weight keeps its number, the moved one can't take from it, and one left unlocked can't move
+  await p.click("#btnBalanced"); await p.click('[data-lock="value"]'); await p.locator("[data-w='risk']").fill("50"); const lock1 = await shownW();
+  await p.locator("[data-w='risk']").fill("95"); const lock2 = await shownW();
+  for (const k of ["quality", "growth", "momentum"]) await p.click(`[data-lock="${k}"]`);
+  const lastFree = await p.locator("[data-w='risk']").isDisabled(), lockNote = await txt("#lockNote");
+  await p.click("#btnBalanced");
+  const freed = await p.evaluate(() => [...document.querySelectorAll("[data-w]")].every((r) => !r.disabled) && !document.querySelector('[data-lock][aria-pressed="true"]'));
+  expect("settings: a locked weight keeps its number while the others move", lock1.value === 20 && lock1.risk === 50 && lock1.quality === 10 && lock2.value === 20 && lock2.risk === 80 && lock2.quality === 0
+    && [lock1, lock2].every((w) => weightSum(w) === 100) && lastFree && /Unlock one more/.test(lockNote) && freed, JSON.stringify([lock1, lock2, lastFree, lockNote, freed]));
   await p.locator("[data-w='value']").fill("60"); const before60 = await shownW(); await saveSettings();
   const after60 = await p.evaluate(async () => (await (await fetch("/api/settings")).json()).weights);
   expect("settings: saving keeps the weights as shown", Object.entries(before60).every(([k, v]) => Math.abs(after60[k] * 100 - v) < 1e-6) && before60.value === 60, JSON.stringify([before60, after60]));
