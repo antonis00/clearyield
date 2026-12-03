@@ -58,6 +58,7 @@ const CHECKS = {
     await page.evaluate(() => document.querySelector("#modal").classList.add("hidden"));
 
     await page.evaluate(() => { location.hash = "#journal"; }); await page.waitForSelector("#alertTable tbody tr");
+    const sure = (d) => d.accept(); page.on("dialog", sure);  // deleting an alert asks first
     await page.click("#alertTable thead th:nth-child(3)"); await page.waitForTimeout(300);
     await page.click("#alertTable [data-adel]"); await page.waitForTimeout(1000);
     expect("alert Delete after sort", (await post(page, "/api/alerts", null, "GET")).body.length === 1);
@@ -65,6 +66,7 @@ const CHECKS = {
     await page.click("#alertTable thead th:nth-child(1)"); await page.waitForTimeout(200);
     await page.click("#alertTable [data-adel]"); await page.waitForTimeout(1000);
     expect("alert Delete after sorting twice", (await post(page, "/api/alerts", null, "GET")).body.length === 0);
+    page.off("dialog", sure);
   },
 
   // Download a backup, wipe the data, restore through the real file picker, and confirm the data is back

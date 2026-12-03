@@ -6364,6 +6364,41 @@ def test_pages_asking_together_score_once():
         db.cache_clear()
 
 
+def test_second_user_test_numbers():
+    """An insurer's accounting jump isn't growth, a fund keeps a score whatever the weights, and an alert that would go
+    off at once, or never, is refused when the page asks."""
+    import pandas as pd
+
+    from backend import data, insights, scoring
+    fin = [{"year": str(2022 + i), "revenue": r, "netIncome": 4e9} for i, r in enumerate((45e9, 78e9, 86e9, 89e9))]
+    insurer, maker = {"industry": "Insurance - Diversified"}, {"industry": "Steel"}
+    assert insights._revenue_jump(insurer, fin) and not insights._revenue_jump(maker, fin)
+    assert insights.multi_year_growth(insights._steady_revenue(insurer, fin), "revenue") is None
+    assert insights.multi_year_growth(insights._steady_revenue(maker, fin), "revenue") > 0.2
+    steady = [{**r, "revenue": 80e9 * 1.04 ** i} for i, r in enumerate(fin)]
+    assert not insights._revenue_jump(insurer, steady), "an insurer that just grows is scored as before"
+    c = pd.Series([100 * 1.0005 ** i for i in range(400)], index=pd.bdate_range("2024-01-01", periods=400))
+    g = scoring.evaluate({"assetClass": "Stocks", **insurer, "revenueNote": insights.REVENUE_NOTE, "revenueGrowth": None}, c)["breakdown"]["growth"]
+    assert any(p.get("note") == insights.REVENUE_NOTE and p["score"] is None for p in g), g
+
+    w = {"value": 0.5, "quality": 0.5, "growth": 0.0, "momentum": 0.0, "risk": 0.0}
+    fund = scoring.evaluate({"assetClass": "ETFs"}, c, w)
+    assert fund["composite"] == scoring.combine({k: fund["factors"][k] for k in ("momentum", "risk")}), "momentum and calm, evenly"
+    assert scoring.evaluate({"assetClass": "Stocks", "industry": "Steel"}, c, w)["composite"] is None, "a stock with neither still has none"
+
+    _reset()
+    with TestClient(app) as cl:
+        px = float(data.history("SPY", "1y")["Close"].iloc[-1])
+        post = lambda kind, v: cl.post("/api/alerts", json={"ticker": "SPY", "kind": kind, "value": v, "check": True}).status_code  # noqa: E731
+        assert post("price_above", px * 0.9) == 400 and post("price_below", px * 1.1) == 400, "would go off at once"
+        assert post("price_above", 1e30) == 400 and post("day_move", 500) == 400
+        assert post("price_above", px * 1.1) == 200 and post("price_below", px * 0.9) == 200 and post("rsi_above", 70) == 200
+        aid = cl.get("/api/alerts").json()[0]["id"]
+        kind = cl.get("/api/alerts").json()[0]["kind"]
+        assert kind and cl.patch(f"/api/alerts/{aid}", json={"value": 1e30, "check": True}).status_code == 400
+        assert cl.post("/api/journal", json={"ticker": "SPY", "action": "watch", "price": 1e20}).status_code == 400
+
+
 def test_orders_respect_the_cap_and_the_fees():
     """New money never takes one holding (broad index funds apart) above the cap: what it can't take goes to the core
     fund, said so. Each order shows its fee; one whose fee would be too big a share of it is left for next month."""

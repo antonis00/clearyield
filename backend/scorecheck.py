@@ -65,7 +65,7 @@ CAVEATS = [
     "Each past date is scored with today's rules, fed only what was public that day: prices up to it, and a year's "
     "statements from 90 days after the year ended (also checked at 120 days). Beta and forward estimates have no "
     "past figure, so they're left out.",
-    "Momentum and risk are tested over ten years of prices; value, quality and growth only over Yahoo's last four "
+    "Momentum and calm are tested over ten years of prices; value, quality and growth only over Yahoo's last four "
     "annual statements, on annual figures older than the live ones. Growth here is one year's; the live score uses "
     "three years where it can.",
     "The overall score counts only stocks with all five factors, so it starts once two years of statements are out.",

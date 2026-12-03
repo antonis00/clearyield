@@ -636,10 +636,14 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   expect("portfolio: + Record a transaction goes to the form", (await p.evaluate(() => document.activeElement?.id)) === "hTicker");
   // A comma is a decimal point; one that could mean thousands is asked for again; the total shows before saving
   const commas = [];
-  for (const t of ["0,3", "1,000", "2.5"]) { await p.fill("#hShares", ""); await p.locator("#hShares").pressSequentially(t); await p.locator("#hShares").blur(); commas.push(await p.inputValue("#hShares")); }
+  for (const t of ["0,3", "1,000", "1.000,50", "2.5"]) { if (t === "2.5") await p.waitForTimeout(2700); await p.fill("#hShares", ""); await p.locator("#hShares").pressSequentially(t); await p.locator("#hShares").blur(); commas.push(await p.inputValue("#hShares")); }
   await p.fill("#hCost", "100"); const hTot = await txt("#hTotal");
-  expect("portfolio: a comma in a number is a decimal point, never dropped, and the total shows before saving", commas.join("|") === "0.3||2.5" && /2\.5 × .*100.* = .*250/.test(hTot), JSON.stringify({ commas, hTot }));
+  expect("portfolio: a comma in a number is a decimal point, never dropped, and the total shows before saving", commas.join("|") === "0.3|||2.5" && /2\.5 × .*100.* = .*250/.test(hTot), JSON.stringify({ commas, hTot }));
   await p.fill("#hShares", ""); await p.fill("#hCost", "");
+  // Back closes a pop-up and stays on the page
+  await p.locator("#txTable [data-tedit]").first().click(); await p.waitForTimeout(300);
+  await p.goBack(); await p.waitForTimeout(400);
+  expect("portfolio: Back closes a pop-up and stays on the page", (await p.evaluate(() => document.querySelector("#modal").classList.contains("hidden"))) && (await p.evaluate(() => location.hash)) === "#portfolio/records", await p.evaluate(() => location.hash));
   // Every transaction can be edited; Escape closes the pop-up without saving
   await p.locator("#txTable [data-tedit]").first().click(); await p.waitForTimeout(300);
   const ed = await txt("#modalCard h3"); await p.keyboard.press("Escape"); await p.waitForTimeout(200);
@@ -758,7 +762,10 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   expect("journal: scorecard waits for a day", /check back/.test(await txt("#jScore")));
   dialogAnswer = "learned something"; await p.click("[data-out]"); await p.waitForFunction(() => /learned something/.test(document.querySelector("#journalList").innerText), null, { timeout: 20000 });
   expect("journal: record an outcome", true);
-  await p.fill("#aTicker", "SPY"); await p.selectOption("#aKind", "price_above"); await p.fill("#aValue", "0.01"); await p.click("#btnAlertAdd"); await p.waitForTimeout(800);
+  await p.fill("#aTicker", "SPY"); await p.selectOption("#aKind", "price_above"); await p.fill("#aValue", "0.01"); await p.click("#btnAlertAdd"); await p.waitForTimeout(1200);
+  expect("alerts: one that would go off at once is refused", /already above|too far/.test(await txt("#toast")), await txt("#toast"));
+  await p.evaluate(async () => { await fetch("/api/alerts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticker: "SPY", kind: "price_above", value: 0.01 }) }); });
+  await nav("dashboard"); await nav("journal"); await p.waitForSelector("#alertTable [data-adel]", { timeout: SLOW });
   await p.click("#btnCheckAlerts"); await p.waitForTimeout(3000);
   const aLogos = await withLogos("#alertTable tbody tr");
   expect("alerts: every alert has a logo", aLogos[0] > 0 && aLogos[0] === aLogos[1], aLogos.join("/"));

@@ -101,7 +101,8 @@ def factor_breakdown(info, close, trend=None):
             if g(multi) is not None:
                 _part(f["growth"], f"{name} (3y, a year)", g(multi), bad, good, "pct")
             else:
-                _part(f["growth"], f"{name} (latest quarter YoY)", g(quarter), bad, good, "pct")
+                note = g("revenueNote") if quarter == "revenueGrowth" else None
+                _part(f["growth"], f"{name} (latest quarter YoY)", g(quarter), bad, good, "pct", usable=not note, note=note)
         fe, te = g("forwardEps"), g("trailingEps")
         _part(f["growth"], "Forward EPS vs trailing", fe / te - 1 if fe is not None and te and te > 0 else None, -0.05, 0.25, "pct")
 
@@ -157,6 +158,8 @@ def evaluate(info, close, weights=None, trend=None):
         thin["value"] = THIN_NOTE.format(next(p["label"] for p in bd["value"] if p["score"] is not None))
         scores["value"] = None
     composite = combine(scores, weights)
+    if composite is None and info.get("assetClass") != "Stocks":
+        composite = combine(scores)  # a fund has only momentum and calm: with both at 0% in your weights, they share evenly
     if info.get("assetClass") == "Other":  # an index, currency or future: its trend is shown, but it isn't a holding to rate
         composite = None
     parts = [p for v in bd.values() for p in v if "note" not in p]  # a metric that doesn't apply isn't missing data

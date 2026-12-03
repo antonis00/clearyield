@@ -174,6 +174,8 @@ Four testers (a beginner, a monthly investor, a phone user, a sceptic) used the 
 
 - **Second user test (Dec 2026), money:** `plan._month_flows` counts new money only (a sale isn't taken off, and a purchase a sale paid for isn't new); `plan.suggest` is the one amount on the dashboard and in Invest; `orders._net_same` never sells and buys one holding; `recorded_already`/`close_recorded` let an order be closed with a trade recorded by hand, `keep_rest` keeps the unfilled part open; `_entry_concerns` asks about a price of 0, a date before the first price, a closed market and an open order; a target clash offers both ways out (`clashButtons`) and never adds crypto; while unrecorded dividends could change the answer, the card doesn't say ahead or behind (`missingDividends`); the steady monthly amount is flat payments. Checked in `test_second_user_test_money`.
 
+- **Second user test, phone and numbers:** a financial company's revenue jump over 40% in a year isn't scored as growth (`_revenue_jump`, `REVENUE_NOTE`); a fund keeps a score when momentum and calm have no weight; holders' share and change next to a split are left out (`own:v3:`); alerts sent with `check` are refused when they'd go off at once or are absurd. Page: Back closes a pop-up and stays (`closeModal`, a history step), Settings are never redrawn over unsaved changes, Highest scores drops Sector on a phone, long words and notes don't widen pages, small phones fit. Checked in `test_second_user_test_numbers` and the walk.
+
 ## Status
 - Every feature passes `tests/test_smoke.py` (demo mode), the browser checks and both walks, and the live values match a raw-Yahoo calculation in `tests/check_live.py`.
 

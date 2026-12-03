@@ -897,7 +897,7 @@ def ownership(ticker):
     Cached a day; nothing found is kept an hour, since a rate limit looks the same."""
     if DEMO:
         return _demo_ownership(ticker)
-    key = f"own:v2:{ticker}"
+    key = f"own:v3:{ticker}"
     cached = db.cache_get(key, 24 * 3600)
     if cached is not None:
         return cached or None
@@ -913,8 +913,8 @@ def ownership(ticker):
         # A split between two reports looks like buying (a 15-for-1 read as +1,418%): no change is better than a false one
         recent = [d for d, _ in splits(ticker)]
         for h in institutions + funds:
-            if h["change"] is not None and h["reported"] and any(abs((pd.Timestamp(d) - pd.Timestamp(h["reported"])).days) <= 200 for d in recent):
-                h["change"] = None
+            if h["reported"] and any(abs((pd.Timestamp(d) - pd.Timestamp(h["reported"])).days) <= 200 for d in recent):
+                h["change"] = h["pct"] = None  # the share too: old shares over new ones gave a fund 10% of a company it holds 0.7% of
         trades = t.insider_transactions
         year_ago = pd.Timestamp.today().normalize() - pd.DateOffset(years=1)
         insiders = [] if trades is None or trades.empty else [

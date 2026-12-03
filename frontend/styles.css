@@ -814,3 +814,13 @@ nav a:hover .nav-svg .hole, nav a.active .nav-svg .hole, nav a:hover .nav-svg .i
 .lock:hover { color: var(--text); background: var(--panel2); }
 .lock[aria-pressed="true"] { color: var(--accent); }
 .wrow input[type=range]:disabled { opacity: 0.5; cursor: not-allowed; }
+#scrInfo, #scrQuery { overflow-wrap: anywhere; }
+#scrInfo { scroll-margin-top: 90px; }
+#txTable td[data-c="note"] { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 400px) {
+  .wrow { grid-template-columns: 92px minmax(0, 1fr) 42px 30px; gap: 6px; }
+  .chart-ctl, .chart-ctl .seg { flex-wrap: wrap; max-width: 100%; }
+  .card { min-width: 0; }
+  .seg { max-width: 100%; overflow-x: auto; }
+}
+@media (pointer: coarse) { .seg button, .btn.ghost.sm, .bucket { min-height: 34px; } }

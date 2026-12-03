@@ -1227,6 +1227,10 @@ def _check_entry(body):
     for k, v in n.items():
         if v is not None and v <= 0:
             raise HTTPException(400, f"The {k.replace('_price', '')} {'must be' if k == 'price' else 'price must be'} more than zero.")
+    if any(v is not None and v > 1e9 for v in n.values()):
+        raise HTTPException(400, "That price is too high to be real.")
+    if body.get("action") in ("sell", "trim") and n["price"] and n["stop_price"] and n["stop_price"] <= 0:
+        raise HTTPException(400, "The stop price must be more than zero.")
     if body.get("action", "buy") in ("buy", "add") and n["price"]:
         if n["stop_price"] and n["stop_price"] >= n["price"]:
             raise HTTPException(400, "The stop price must be below the price you paid.")
@@ -1289,19 +1293,31 @@ def alerts():
     return ok(db.q("SELECT * FROM alerts ORDER BY active DESC, created DESC"))
 
 
-def _check_alert(kind, value):
-    if value <= 0 or (kind in ("rsi_above", "rsi_below", "score_below") and value > 100):
+def _check_alert(kind, value, price=None):
+    if value <= 0 or (kind in ("rsi_above", "rsi_below", "score_below", "day_move") and value > 100):
         raise HTTPException(400, "The value must be more than zero." if value <= 0 else "The value must be 100 or less.")
+    if price and kind in ("price_above", "price_below"):
+        if not price / 20 <= value <= price * 20:
+            raise HTTPException(400, f"{value:,.2f} is too far from the price, {price:,.2f}.")
+        if (kind == "price_above") == (value <= price):
+            raise HTTPException(400, f"The price is already {'above' if kind == 'price_above' else 'below'} that ({price:,.2f}), so the alert would go off at once.")
+
+
+def _last_price(t):
+    try:
+        return float(data.history(t, "1y")["Close"].iloc[-1])
+    except (data.DataError, IndexError):
+        return None
 
 
 @app.patch("/api/alerts/{aid}")
 def alert_edit(aid: int, body: dict = Body(...)):
     """Change an alert's value; a triggered one is switched on again."""
-    rows = db.q("SELECT kind FROM alerts WHERE id=?", (aid,))
+    rows = db.q("SELECT kind, ticker FROM alerts WHERE id=?", (aid,))
     if not rows:
         raise HTTPException(404, "That alert doesn't exist.")
     value = _number(body, "value")
-    _check_alert(rows[0]["kind"], value)
+    _check_alert(rows[0]["kind"], value, _last_price(rows[0]["ticker"]) if body.get("check") else None)
     db.x("UPDATE alerts SET value=?, active=1, triggered=NULL, message=NULL, dismissed=0 WHERE id=?", (value, aid))
     return ok({"ok": True})
 
@@ -1311,7 +1327,7 @@ def alert_add(body: dict = Body(...)):
     if body.get("kind") not in insights.ALERT_KINDS:
         raise HTTPException(400, "Unknown alert kind")
     t, value = _ticker(body), _number(body, "value")
-    _check_alert(body["kind"], value)
+    _check_alert(body["kind"], value, _last_price(t) if body.get("check") else None)
     _hist_or_404(t, "1y")
     aid = db.x("INSERT INTO alerts (ticker, kind, value, created) VALUES (?,?,?,?)", (t, body["kind"], value, time.time()))
     return ok({"id": aid})

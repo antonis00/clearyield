@@ -43,9 +43,13 @@ function wentOffline() {
 // could mean thousands ("1,000") is asked for again rather than guessed.
 document.addEventListener("beforeinput", (e) => {
   const el = e.target;
+  if (el?.type === "number" && el.dataset.unclear) { e.preventDefault(); return; }  // the rest of a number that wasn't clear
   if (el?.type !== "number" || !e.data || !e.data.includes(",")) return;
   e.preventDefault();
-  if (e.data === ",") { el.dataset.comma = "1"; document.execCommand("insertText", false, "."); } else fromPaste(el, e.data);
+  if (e.data === ",") {
+    if (el.value.includes(".")) { unclear(el, `${el.value},`); el.dataset.unclear = "1"; setTimeout(() => { delete el.dataset.unclear; }, 2500); return; }
+    el.dataset.comma = "1"; document.execCommand("insertText", false, ".");
+  } else fromPaste(el, e.data);
 });
 document.addEventListener("paste", (e) => {
   const el = e.target, t = e.clipboardData?.getData("text")?.trim() || "";
@@ -187,10 +191,17 @@ const safeHtml = (md, links) => {
 const symLogo = (t, name) => `<span class="symwrap">${logoOf(t, name, "sm")}<span class="sym">${esc(t)}</span></span>`;
 const symCell = (v, r) => `<span class="symwrap">${logoOf(v, r.name)}<span><span class="sym">${esc(v)}</span>${oldMark(r)}<span class="sub">${esc(r.name || "")}</span></span></span>`;
 
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) $("#modal").classList.add("hidden"); });
+function closeModal() {
+  if ($("#modal").classList.contains("hidden")) return;
+  $("#modal").classList.add("hidden");
+  if (history.state?.modal) history.back();  // the step added for it is taken away again
+}
+window.addEventListener("popstate", () => { if (!history.state?.modal) $("#modal").classList.add("hidden"); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) closeModal(); });
 function modal(html, onSubmit) {
   const m = $("#modal"); $("#modalCard").innerHTML = html; m.classList.remove("hidden");
-  const close = () => m.classList.add("hidden");
+  if (!history.state?.modal) history.pushState({ modal: true }, "", location.href);  // so Back closes it and stays here
+  const close = () => closeModal();
   m.onclick = (e) => { if (e.target === m) close(); };
   $$("[data-close]", m).forEach((b) => b.onclick = close);
   const f = $("form", m);
@@ -530,7 +541,7 @@ async function loadDashboard() {
   if (!strip.children.length) loading(strip, "Loading markets…");
   api("/api/macro").then((m) => {
     if (!m.length) { strip.innerHTML = `<div class="muted">No market tiles chosen. <a data-goto="settings">Pick some in Settings →</a></div>`; return; }
-    strip.innerHTML = m.map((x) => `<div class="mcard" data-t="${esc(x.ticker)}" data-stock="${esc(x.ticker)}"><div class="t">${esc(x.name)}${oldMark(x)}</div><div class="v">${num(x.price, x.price > 1000 ? 0 : 2)}</div><div class="sm">${tileMove(x.ticker, x.day, 2)} <span class="muted">1D</span> · ${tileMove(x.ticker, x.ret1m)} <span class="muted">1M</span></div>${spark(x.spark, (x.ret1m || 0) >= 0)}</div>`).join("");
+    strip.innerHTML = m.map((x) => `<div class="mcard" data-t="${esc(x.ticker)}" data-stock="${esc(x.ticker)}"><div class="t">${esc(x.name)}${oldMark(x)}</div><div class="v">${num(x.price, x.price > 1000 ? 0 : 2)}</div><div class="sm">${tileMove(x.ticker, x.day, 2)} <span class="muted">1D</span> · ${tileMove(x.ticker, x.ret1m)} <span class="muted">1M</span></div>${spark(x.spark, (x.ret1m || 0) >= 0 === (x.ticker !== "^VIX"))}</div>`).join("");
   }).catch((e) => strip.innerHTML = `<div class="muted">${esc(e.message)}</div>`);
 
   api("/api/portfolio").then((p) => {
@@ -926,6 +937,7 @@ async function loadPeers(t, request, tries = 0) {
   const line = (k) => {
     const x = r.ranks[k];
     if (state.stock?.scores?.basis?.within?.[k]?.beats != null) return "";  // already the score itself, said above
+    if (!isNum(state.stock?.scores?.factors?.[k]) && k !== "composite") return "";  // no score of its own: nothing to rank
     if (x.beats == null) return x.of ? `only ${x.of} other ${esc(r.sector)} stock${x.of === 1 ? " has" : "s have"} this score: too few to rank` : "";
     return `${x.beats < 0.45 ? '<b class="peer-low">below its sector</b>: ' : x.beats > 0.55 ? "" : "about average for its sector: "}better than <b>${pct(x.beats, 0, false)}</b> of ${x.of} ${esc(r.sector)} stocks · their middle: ${num(x.median, 0)}`;
   };
@@ -1184,7 +1196,7 @@ $("#btnAlert").onclick = () => { modal(`<h3>Alert on ${esc(state.ticker)}</h3><f
   <label>Value<input name="value" type="number" step="any" value="${(state.stock.stats.price * 1.1).toFixed(2)}" required></label></div>
   <p class="muted sm">The price is ${priceOf(state.stock.stats.price, state.stock.info)} now; a price alert starts 10% away from it.</p>
   <div class="form-row"><button class="btn">Create</button><button type="button" class="btn ghost" data-close>Cancel</button></div></form>`,
-  async (f) => { await api("/api/alerts", { method: "POST", body: { ticker: state.ticker, kind: f.get("kind"), value: f.get("value") } }); toast("Alert created"); });
+  async (f) => { await api("/api/alerts", { method: "POST", body: { ticker: state.ticker, kind: f.get("kind"), value: f.get("value"), check: true } }); toast("Alert created"); });
   const kind = $("#modalCard select[name='kind']");
   kind.onchange = () => { $("#modalCard input[name='value']").value = ALERT_DEFAULTS[kind.value] ?? (state.stock.stats.price * (kind.value === "price_below" ? 0.9 : 1.1)).toFixed(2); };
 };
@@ -1319,7 +1331,7 @@ $("#btnCompare").onclick = async () => {
 /* ---------------------------------------------------------------- screener */
 const FILTER_LABELS = { max_pe: ["Max P/E", (v) => v], min_div_yield: ["Min yield", (v) => pct(v, 1, false)], min_rev_growth: ["Min revenue growth", (v) => pct(v, 0, false)],
   max_de: ["Max debt/equity", (v) => v], min_roe: ["Min ROE", (v) => pct(v, 0, false)], min_score: ["Min score", (v) => v], min_momentum: ["Min momentum", (v) => v],
-  max_vol: ["Max volatility", (v) => pct(v, 0, false)], sector: ["Sector", (v) => esc(v)], sort: ["Sorted by", (v) => esc(v)], markets: ["Markets", (v) => esc(v.join(", "))],
+  max_vol: ["Max volatility", (v) => pct(v, 0, false)], sector: ["Sector", (v) => esc(v)], sort: ["Sorted by", (v) => esc(factorName(v))], markets: ["Markets", (v) => esc(v.join(", "))],
   countries: ["Countries", (v) => { const g = Object.entries(state.meta.countryGroups || {}).find(([, cs]) => cs.length === v.length && cs.every((c) => v.includes(c)));
     return g ? `${esc(g[0])} (${esc(v.join(", "))})` : esc(v.join(", ")); }] };
 // The filters under "More filters": key, label, how the box's number becomes the filter's (a share as %, dollars in bn)
@@ -1371,6 +1383,7 @@ async function runScreen(body) {
     const aiOn = state.meta?.aiInfo?.on, top = d.rows.slice(0, 5).map((r) => r.ticker);
     const handoff = aiOn ? [f.ignored?.length && body.query ? '<button class="btn ghost sm" id="scrToAsk" title="Ask can reason about what the filters can\'t express">Ask ClearYieldAI instead</button>' : "",
       d.rows.length ? '<button class="btn ghost sm" id="scrAskAbout" title="Opens Ask with a question about these matches, ready to edit">Ask about these</button>' : ""].join("") : "";
+    if (innerWidth <= 700) $("#scrInfo").scrollIntoView({ block: "start", behavior: "smooth" });
     $("#scrInfo").innerHTML = `${esc(scannedAt(d))}${d.rows.length} matches out of ${d.scanned} scanned. ${kinds}${filterChips(f)}${(d.notes || []).map((n) => `<br>${esc(n)}`).join("")}${f.ignored?.length ? `<br><b>Not understood, so not applied:</b> ${esc(f.ignored.join(", "))}` : ""}${d.failed.length ? ` · No data: ${esc(d.failed.join(", "))}` : ""}${f.sort === "composite" ? "<br>Ranked within each asset class: ETFs and crypto are scored on trend and risk only, so their composite isn't comparable with a stock's." : ""}${handoff ? `<div class="scr-handoff">${handoff}</div>` : ""}`;
     $("#scrToAsk")?.addEventListener("click", () => askWith(body.query, true));
     $("#scrAskAbout")?.addEventListener("click", () => askWith(`Of the Screener's ${d.rows.length} matches${body.query ? ` for "${body.query}"` : ""} (best first: ${top.join(", ")}), which would suit my portfolio best, and why?`));
@@ -1768,7 +1781,7 @@ function oppTable(d) {
   const cols = [
     { k: "rank", label: head("Rank", "Its place among every stock scored, by overall score (1 is the best)."), num: 1, fmt: (x) => `<span class="muted">${x}</span>` },
     { k: "ticker", label: "Stock", fmt: symCell },
-    { k: "sector", label: "Sector", fmt: (x) => `<span class="sm">${esc(x || "—")}</span>` },
+    ...(innerWidth <= 700 ? [] : [{ k: "sector", label: "Sector", fmt: (x) => `<span class="sm">${esc(x || "—")}</span>` }]),
     { k: "composite", label: head("Overall score", "The five factor scores combined with your weights from Settings, 0 to 100. 70+ is Strong, 58+ Favorable, 45+ Neutral, 35+ Caution, below that Weak. It rates today's figures, not future prices."), num: 1,
       fmt: (x, r) => `<b style="color:${scoreColor(x)}">${num(x, 0)}</b> ${badge(r.stance)}` },
     ...(view === "fit" ? [{ k: "fit", label: head("Fit", "The average of the overall score and how little it moved with what you hold (100 = independently of it)."), num: 1, fmt: (x) => chip(x) }] : []),
@@ -1897,7 +1910,7 @@ async function loadPortfolio() {
         const parts = [...count("buy", "purchase"), ...count("sell", "sale"), ...count("dividend", "dividend")];
         if (!confirm(`Delete all ${mine.length} transactions of ${pos.ticker} (${parts.join(", ")})? This can't be undone.`)) return;
         const r = await api(`/api/transactions/ticker/${encodeURIComponent(pos.ticker)}`, { method: "DELETE" });
-        $("#modal").classList.add("hidden"); toast(`Deleted ${r.deleted} transactions of ${pos.ticker}.`); loadPortfolio();
+        closeModal(); toast(`Deleted ${r.deleted} transactions of ${pos.ticker}.`); loadPortfolio();
       } catch (e) { toast(e.message); }
     };
     });
@@ -2975,12 +2988,12 @@ async function loadJournal() {
     { k: "message", label: "Last trigger", fmt: (v) => `<span class="muted sm">${esc(v || "")}</span>` }, { k: "id", label: "", fmt: (v) => `<span class="row-actions"><button class="btn ghost sm" data-aedit="${v}">Edit</button> <button class="btn danger" data-adel="${v}">Delete</button></span>` },
   ], a, { empty: "No alerts yet." })
   .afterDraw(() => {
-    $$("[data-adel]").forEach((b) => b.onclick = async () => { await api(`/api/alerts/${b.dataset.adel}`, { method: "DELETE" }); loadJournal(); });
+    $$("[data-adel]").forEach((b) => b.onclick = async () => { if (!confirm("Delete this alert?")) return; await api(`/api/alerts/${b.dataset.adel}`, { method: "DELETE" }); loadJournal(); });
     $$("[data-aedit]").forEach((b) => { b.onclick = () => {
       const x = a.find((r) => r.id === +b.dataset.aedit);
       modal(`<h3>Edit alert for ${esc(x.ticker)}</h3><form><div class="form-row"><label>${esc(state.meta.alertKinds[x.kind] || x.kind)}<input type="number" name="value" step="any" min="0" value="${x.value}" required></label></div>
         <div class="modal-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Save</button></div></form>`,
-      async (f) => { await api(`/api/alerts/${x.id}`, { method: "PATCH", body: { value: f.get("value") } }); toast("Saved"); loadJournal(); });
+      async (f) => { await api(`/api/alerts/${x.id}`, { method: "PATCH", body: { value: f.get("value"), check: true } }); toast("Saved"); loadJournal(); });
     }; });
   });
 }
@@ -3006,7 +3019,7 @@ $("#btnJournalAdd").onclick = async () => {
   ["#jTicker", "#jPrice", "#jThesis", "#jInval", "#jStop", "#jTarget", "#jReview"].forEach((id) => $(id).value = ""); toast("Journal entry saved"); loadJournal();
 };
 $("#btnAlertAdd").onclick = async () => {
-  try { await api("/api/alerts", { method: "POST", body: { ticker: $("#aTicker").value, kind: $("#aKind").value, value: $("#aValue").value } }); toast("Alert created"); loadJournal(); }
+  try { await api("/api/alerts", { method: "POST", body: { ticker: $("#aTicker").value, kind: $("#aKind").value, value: $("#aValue").value, check: true } }); toast("Alert created"); loadJournal(); }
   catch (e) { toast(e.message); }
 };
 $("#btnCheckAlerts").onclick = async () => { const f = await api("/api/alerts/check", { method: "POST" }); toast(f.length ? f.map((x) => x.message).join(" · ") : "No alerts triggered"); loadJournal(); checkFiredAlerts(); };
@@ -3017,7 +3030,9 @@ $("#btnNotify").onclick = async () => {
 };
 
 /* ---------------------------------------------------------------- settings */
-function loadSettings() {
+function loadSettings(force) {
+  if (force !== true && $("#view-settings").dataset.ready && $(".save-card").classList.contains("dirty")) return;  // never over your unsaved changes
+  $("#view-settings").dataset.ready = "1";
   loadSetup();  // whether to offer the hidden checklist back
   const s = state.meta.settings;
   taxResOptions($("#sTaxRes"), s.tax_residence);
@@ -3162,7 +3177,7 @@ function markUnsaved() {
 }
 $("#view-settings").addEventListener("input", markUnsaved);
 $("#view-settings").addEventListener("change", markUnsaved);
-$("#btnDiscard").onclick = () => { $("#settingsMsg").textContent = ""; loadSettings(); toast("Changes discarded"); };
+$("#btnDiscard").onclick = () => { $("#settingsMsg").textContent = ""; loadSettings(true); toast("Changes discarded"); };
 // Says whether email can go out at all (the mail server is in .env) and whether it's on
 // The line under the address shows only a test's result
 function renderEmailStatus(note) {
@@ -3370,7 +3385,7 @@ const FP_ICON = {
 async function pickFolder({ title, start }) {
   return new Promise((resolve) => {
     let done = false;
-    const finish = (v) => { if (!done) { done = true; $("#modal").classList.add("hidden"); $("#modalCard").classList.remove("fp-card"); resolve(v); } };
+    const finish = (v) => { if (!done) { done = true; closeModal(); $("#modalCard").classList.remove("fp-card"); resolve(v); } };
     modal(`<div class="fp">
       <div class="fp-head"><h3>${esc(title)}</h3><button type="button" class="btn ghost sm" data-fp-cancel aria-label="Close">✕</button></div>
       <div class="fp-bar"><button type="button" class="btn ghost sm" id="fpUp" title="Up one folder" aria-label="Up one folder">↑</button><div class="fp-crumbs" id="fpCrumbs"></div></div>

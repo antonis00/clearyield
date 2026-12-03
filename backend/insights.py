@@ -19,6 +19,25 @@ from .universe import CORE_FUNDS, REGIONS, UNIVERSE, region_of, tickers_for
 log = logging.getLogger("clearyield.insights")
 
 
+REVENUE_JUMP = 0.4
+REVENUE_NOTE = ("Not scored: this financial company's reported revenue jumped over 40% in one year, which for an insurer is usually "
+                "a change in accounting rules (2023) or investment results, not growth.")
+
+
+def _revenue_jump(inf, fin):
+    """Whether a financial company's yearly revenue jumped more than it could by growing (Zurich: 45bn to 78bn in 2023,
+    the year insurers' accounting rules changed). Scored as growth, it put the company at the top of the list."""
+    from .ai import is_financial
+    if not is_financial(inf):
+        return False
+    rev = [r["revenue"] for r in fin or [] if r.get("revenue") and r["revenue"] > 0]
+    return any(b / a - 1 > REVENUE_JUMP for a, b in zip(rev, rev[1:]))
+
+
+def _steady_revenue(inf, fin):
+    return [] if _revenue_jump(inf, fin) else fin
+
+
 def multi_year_growth(financials, key, years=3):
     """Average yearly growth of revenue or net income over the last `years` annual statements, or None when there
     are fewer, or either end is a loss (a growth rate from a loss means nothing)."""
@@ -66,12 +85,15 @@ def evaluate_ticker(t, settings, relative=True):
         # read an oil-price swing as +40% growth for companies whose revenue shrank each year since 2022
         fin = data.financials(t)
         inf = {**fill_from_statements(t, inf, fin), "fcfLastYear": next((r["fcf"] for r in reversed(fin or []) if r.get("fcf") is not None), None),
-               "revenueGrowth3y": multi_year_growth(fin, "revenue"), "earningsGrowth3y": multi_year_growth(fin, "netIncome")}
+               "revenueGrowth3y": multi_year_growth(_steady_revenue(inf, fin), "revenue"), "earningsGrowth3y": multi_year_growth(fin, "netIncome")}
+        if _revenue_jump(inf, fin):
+            inf["revenueGrowth"] = None  # nor a quarter measured across the change
+            inf["revenueNote"] = REVENUE_NOTE
     sc = scoring.evaluate(inf, full["Close"], settings.get("weights"), trend=close_in_usd(full["Close"], inf.get("currency")))
     if relative and settings.get("score_basis") == "sector" and inf.get("assetClass") == "Stocks" and inf.get("sector"):
         sc = within_sector(t, inf["sector"], sc, settings)
     if t in CORE_FUNDS and sc.get("composite") is not None:
-        # A world or broad index fund's trend and risk say how the market has gone, not whether to hold it: a band
+        # A world or broad index fund's trend and calm say how the market has gone, not whether to hold it: a band
         # such as "Caution" after a fall read as advice to sell the core of the portfolio
         sc = {**sc, "stance": "Core fund", "stanceNote": CORE_NOTE}
     return full, inf, sc
@@ -209,7 +231,7 @@ _refreshing, _keep_lock = set(), threading.Lock()
 
 
 def _keep_key(settings):
-    return "rows:v1:" + json.dumps([sorted((settings.get("weights") or {}).items()), settings.get("score_basis")])
+    return "rows:v2:" + json.dumps([sorted((settings.get("weights") or {}).items()), settings.get("score_basis")])
 
 
 def _keep(rows, settings):
@@ -442,7 +464,7 @@ def within_sector(t, sector, sc, settings, table=None):
 
 
 def _peer_key(settings):
-    return "peers:v6:" + ",".join(_peer_markets(settings))  # another set of followed regions is another table
+    return "peers:v7:" + ",".join(_peer_markets(settings))  # another set of followed regions is another table
 
 
 _building, _build_lock = set(), __import__("threading").Lock()
@@ -562,7 +584,7 @@ def _reasons(r):
 def opportunities(settings, markets):
     """Stocks in the chosen markets, scored on current data, in four views: the value/momentum map, the top
     ranked, the best fit for your portfolio's satellite part, and good companies well below their high.
-    Stocks only: funds and crypto are scored on trend and risk alone, so they can't be compared on value."""
+    Stocks only: funds and crypto are scored on trend and calm alone, so they can't be compared on value."""
     from . import portfolio
     from .universe import LEGACY_MARKETS, REGION_OF_COUNTRY
     mine = followed(settings)
