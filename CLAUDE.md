@@ -166,6 +166,8 @@ Four testers (a beginner, a monthly investor, a phone user, a sceptic) used the 
 
 - **Editing and the first fund:** `PATCH` on transactions (`ledger.update`, same checks as recording, never the ticker or type), journal entries (`_check_entry`: prices above zero, a buy's stop below and target above) and alerts (`_check_alert`; an edited one is on again). A fee on the record form goes into the price (`_with_fee`). Half-written journal entries are kept (`journalDraft`). With nothing held: the dashboard's Your first fund card (`universe.FIRST_FUNDS`, costs checked on `COSTS_CHECKED`, also used where Yahoo has none), "world fund" searches find them, and `orders.plan` drafts a first order for the ticker named. Checked in `test_records_can_be_edited_and_first_fund` and the walk.
 
+- **Tidied:** Bollinger off and RSI/MACD folded (`indOpen()`) until asked for; the dashboard's Opportunity map has Hide/Show (`dashOppHidden`); Simulate opens on the portfolio mix; unrecorded dividends come after the record form; small earnings show four decimals (`eps`); a rising VIX is red and yields and currencies neutral on the tiles (`tileMove`); a new alert starts 10% above the price; quarterly growth is labelled; holders' changes next to a split are left out (`own:v2:`).
+
 ## Status
 - Every feature passes `tests/test_smoke.py` (demo mode), the browser checks and both walks, and the live values match a raw-Yahoo calculation in `tests/check_live.py`.
 

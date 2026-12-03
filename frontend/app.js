@@ -517,13 +517,15 @@ async function loadFirstFund(show_) {
     <div class="form-row"><a class="btn" href="#portfolio/invest">Plan my first order</a><a class="btn ghost" href="#portfolio/records">I've bought one: record it</a></div>
     <p class="muted sm">Costs checked ${esc(d.checked)}; confirm on the fund's own page before buying.</p>`;
 }
+// A rising fear index isn't good news, and a yield or a currency moving is neither: no green or red that says otherwise
+const tileMove = (t, v, d = 1) => t === "^VIX" ? `<span class="${cls(-v)}">${pct(v, d)}</span>` : /^\^(TNX|TYX|FVX|IRX)$|=X$|^DX-/.test(t) ? `<span>${pct(v, d)}</span>` : cpct(v, d);
 async function loadDashboard() {
   loadSetup(); loadMonth();
   const strip = $("#macroStrip");
   if (!strip.children.length) loading(strip, "Loading markets…");
   api("/api/macro").then((m) => {
     if (!m.length) { strip.innerHTML = `<div class="muted">No market tiles chosen. <a data-goto="settings">Pick some in Settings →</a></div>`; return; }
-    strip.innerHTML = m.map((x) => `<div class="mcard" data-t="${esc(x.ticker)}" data-stock="${esc(x.ticker)}"><div class="t">${esc(x.name)}${oldMark(x)}</div><div class="v">${num(x.price, x.price > 1000 ? 0 : 2)}</div><div class="sm">${cpct(x.day, 2)} <span class="muted">1D</span> · ${cpct(x.ret1m)} <span class="muted">1M</span></div>${spark(x.spark, (x.ret1m || 0) >= 0)}</div>`).join("");
+    strip.innerHTML = m.map((x) => `<div class="mcard" data-t="${esc(x.ticker)}" data-stock="${esc(x.ticker)}"><div class="t">${esc(x.name)}${oldMark(x)}</div><div class="v">${num(x.price, x.price > 1000 ? 0 : 2)}</div><div class="sm">${tileMove(x.ticker, x.day, 2)} <span class="muted">1D</span> · ${tileMove(x.ticker, x.ret1m)} <span class="muted">1M</span></div>${spark(x.spark, (x.ret1m || 0) >= 0)}</div>`).join("");
   }).catch((e) => strip.innerHTML = `<div class="muted">${esc(e.message)}</div>`);
 
   api("/api/portfolio").then((p) => {
@@ -549,9 +551,12 @@ async function loadDashboard() {
   loadDigest();
   // Only once it's in sight: it's the last thing on the page, and scoring every stock would slow the rest
   const oppEl = $("#dashOpp");
+  const oppOff = (() => { try { return localStorage.getItem("dashOppHidden") === "1"; } catch { return false; } })();
+  $(".opp-dash", oppEl).classList.toggle("hidden", oppOff); $("#dashOppHide").textContent = oppOff ? "Show" : "Hide";
+  $("#dashOppHide").onclick = (e) => { e.stopPropagation(); try { localStorage.setItem("dashOppHidden", oppOff ? "0" : "1"); } catch { /* not remembered */ } loadDashboard(); };
   oppEl._watch?.disconnect();
   oppEl._watch = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { oppEl._watch.disconnect(); loadDashOpp(); } }, { rootMargin: "300px" });
-  oppEl._watch.observe(oppEl);
+  if (!oppOff) oppEl._watch.observe(oppEl);
   const wt = $("#watchTable");
   if (!wt.innerHTML) loading(wt);
   try {
@@ -757,7 +762,8 @@ const series = (c, k) => c.time.map((t, i) => (isNum(c[k][i]) ? { time: t, value
 function renderPrice(s) {
   state.lw.forEach((c) => c.remove()); state.lw = [];
   const c = s.candles, intraday = c.intraday;
-  $("#indPanes").classList.toggle("hidden", !!intraday);
+  $("#indPanes").classList.toggle("hidden", !!intraday || !indOpen());
+  $("#indFold").classList.toggle("hidden", !!intraday); $("#indFold").open = indOpen();
   $("#barSeg").classList.toggle("hidden", !!intraday);
   // Moving averages and Bollinger bands come from daily prices, so 1D/5D (minute candles) can't draw them: their boxes
   // are hidden there rather than greyed out still ticked, which read as a setting stuck on. Your choice is kept.
@@ -802,7 +808,15 @@ function drawPrice(chart, c) {
   else if (state.kind === "area") chart.addAreaSeries({ lineColor: tone, topColor: `${tone}55`, bottomColor: `${tone}05`, lineWidth: 2 }).setData(closes);
   else chart.addCandlestickSeries({ upColor: C("--up"), downColor: C("--down"), borderVisible: false, wickUpColor: C("--up"), wickDownColor: C("--down") }).setData(ohlc);
 }
+// RSI and MACD stay folded until you open them; the choice is remembered
+function indOpen() { try { return localStorage.getItem("indOpen") === "1"; } catch { return false; } }
+$("#indFold summary").onclick = (e) => {
+  e.preventDefault();
+  try { localStorage.setItem("indOpen", indOpen() ? "0" : "1"); } catch { /* not remembered */ }
+  if (state.stock) renderPrice(state.stock);
+};
 function drawIndicators(c) {
+  if (!indOpen()) return;
   const rsi = lwChart($("#rsiChart"), 110), macd = lwChart($("#macdChart"), 110);
   state.lw.push(rsi, macd);
   const r = rsi.addLineSeries({ color: C("--violet"), lineWidth: 1.5, priceLineVisible: false });
@@ -931,7 +945,7 @@ function renderStats(s) {
     ["Beta (2Y vs bench)", num(st.betaCalc)], ["P/E", num(i.trailingPE, 1)], ["Fwd P/E", num(i.forwardPE, 1) + (i.forwardNote ? ` ${infoIcon(i.forwardNote)}` : "")], ["P/B", num(i.priceToBook, 1)],
     ["EV/EBITDA", num(i.enterpriseToEbitda, 1)], ["ROE", pct(i.returnOnEquity, 1, false)],
     ["Op. margin", pct(i.operatingMargins, 1, false)], ["Net margin", pct(i.profitMargins, 1, false)], ["Debt/Equity", isNum(i.debtToEquity) ? num(i.debtToEquity) + "x" : "—"],
-    ["Rev. growth", cpct(i.revenueGrowth)], ["EPS growth", cpct(i.earningsGrowth)], ["Div. yield", `${pct(i.dividendYield, 2, false)}${i.dividendNote ? infoIcon(i.dividendNote) : ""}`],
+    ["Rev. growth, last quarter", cpct(i.revenueGrowth)], ["EPS growth, last quarter", cpct(i.earningsGrowth)], ["Div. yield", `${pct(i.dividendYield, 2, false)}${i.dividendNote ? infoIcon(i.dividendNote) : ""}`],
     ["Payout ratio", pct(i.payoutRatio, 0, false)], ["Analyst target", money(i.targetMeanPrice, cur)], ["Consensus", esc((i.recommendationKey || "—").replace("_", " "))],
   ];
   const shown = i.assetClass === "Stocks" ? rows : rows.filter(([, v]) => String(v).replace(/<[^>]+>/g, "") !== "—"); // funds have no fundamentals
@@ -988,11 +1002,12 @@ async function runDcf() {
   } catch (e) { out.innerHTML = `<div class="muted">${esc(e.message)}</div>`; }
 }
 $("#btnDcf").onclick = runDcf;
+const eps = (v) => num(v, isNum(v) && Math.abs(v) < 0.1 ? 4 : 2);  // 0.0175 against 0.0100, not "0.02 vs 0.01"
 async function loadEarnings() {
   const ticker = state.ticker, el = $("#rEarnings"); el.innerHTML = "";
   const e = await api(`/api/stock/${encodeURIComponent(ticker)}/earnings`).catch(() => []);
   if (ticker !== state.ticker || !e.length) return;
-  el.innerHTML = `<h4>Earnings against expectations</h4><table><tr><th>Quarter to</th><th class="num">Reported</th><th class="num">Expected</th><th>Result</th></tr>${e.map((q) => `<tr><td>${esc(q.quarter)}</td><td class="num">${num(q.actual)}</td><td class="num">${num(q.estimate)}</td><td class="${cls(q.surprise)}">${isNum(q.surprise) ? `${q.surprise >= 0 ? "Beat" : "Missed"} by ${pct(Math.abs(q.surprise), 1, false)}` : "—"}</td></tr>`).join("")}</table>`;
+  el.innerHTML = `<h4>Earnings against expectations</h4><table><tr><th>Quarter to</th><th class="num">Reported</th><th class="num">Expected</th><th>Result</th></tr>${e.map((q) => `<tr><td>${esc(q.quarter)}</td><td class="num">${eps(q.actual)}</td><td class="num">${eps(q.estimate)}</td><td class="${cls(q.surprise)}">${isNum(q.surprise) ? `${q.surprise >= 0 ? "Beat" : "Missed"} by ${pct(Math.abs(q.surprise), 1, false)}` : "—"}</td></tr>`).join("")}</table>`;
 }
 // Insiders and institutions. A trade counts as buying or selling only when it was at a price on the market: Yahoo's
 // own "purchases" include share awards and option exercises, which are pay, not a decision to buy.
@@ -1161,7 +1176,8 @@ $("#btnHold").onclick = () => modal(`<h3>Add ${esc(state.ticker)} holding</h3><f
 const ALERT_DEFAULTS = { rsi_above: 70, rsi_below: 30, day_move: 5, score_below: 45 };
 $("#btnAlert").onclick = () => { modal(`<h3>Alert on ${esc(state.ticker)}</h3><form><div class="form-row">
   <label>Condition<select name="kind">${Object.entries(state.meta.alertKinds).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
-  <label>Value<input name="value" type="number" step="any" value="${state.stock.stats.price.toFixed(2)}" required></label></div>
+  <label>Value<input name="value" type="number" step="any" value="${(state.stock.stats.price * 1.1).toFixed(2)}" required></label></div>
+  <p class="muted sm">The price is ${priceOf(state.stock.stats.price, state.stock.info)} now; the value starts 10% above it.</p>
   <div class="form-row"><button class="btn">Create</button><button type="button" class="btn ghost" data-close>Cancel</button></div></form>`,
   async (f) => { await api("/api/alerts", { method: "POST", body: { ticker: state.ticker, kind: f.get("kind"), value: f.get("value") } }); toast("Alert created"); });
   const kind = $("#modalCard select[name='kind']");
@@ -2135,7 +2151,7 @@ function setBtMode(mode, load = true) {
   if (mode === "score" && load) loadScoreCheck();
 }
 $$("#btMode button").forEach((b) => b.onclick = () => setBtMode(b.dataset.mode));
-function btMode() { try { const m = localStorage.getItem("btMode"); return m === "portfolio" ? m : "single"; } catch { return "single"; } }
+function btMode() { try { const m = localStorage.getItem("btMode"); return m === "single" ? m : "portfolio"; } catch { return "portfolio"; } }
 setBtMode(btMode(), false);
 // Simulate (under Portfolio): a mix, or one asset all at once or monthly. Score check (under Discover) is the same
 // screen's score research, without the switch.
@@ -3415,7 +3431,7 @@ function renderMarketChoices() {
     else if (view === "portfolio" && $("#view-portfolio").classList.contains("hidden") === false && arg) setPfTab(arg);  // a tab of the page already open
     else show(view === "scorecheck" || (view && document.getElementById(`view-${view}`)) ? (view === "portfolio" && arg ? `portfolio/${arg}` : view) : "dashboard", false);
   };
-  window.addEventListener("hashchange", () => { $("#modal").classList.add("hidden"); route(); });  // Back never leaves a pop-up over the next page
+  window.addEventListener("hashchange", () => { if (document.activeElement !== $("#globalSearch")) $("#globalSearch").value = ""; $("#modal").classList.add("hidden"); route(); });  // Back never leaves a pop-up over the next page
   route();
 })();
 // After a restore the page reloads: say where what it replaced was saved

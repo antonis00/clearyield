@@ -65,7 +65,7 @@
     </div>
     <div id="macroStrip" class="macro"></div>
     <div class="card" id="dashOpp" data-goto="opportunities">
-      <div class="card-h"><h3>Opportunity map</h3><a class="link" data-goto="opportunities">All opportunities →</a></div>
+      <div class="card-h"><h3>Opportunity map</h3><span><button type="button" class="btn ghost sm" id="dashOppHide">Hide</button> <a class="link" data-goto="opportunities">All opportunities →</a></span></div>
       <div class="opp-dash"><div class="opp-dash-chart"><canvas id="dashOppChart"></canvas></div><div id="dashOppList" class="opp-dash-list"></div></div>
     </div>
   </section>
@@ -129,12 +129,13 @@
           </div>
           <div class="toggles">
             <label><input type="checkbox" id="tSma" checked> SMA 50/200</label>
-            <label><input type="checkbox" id="tBb" checked> Bollinger</label>
+            <label><input type="checkbox" id="tBb"> Bollinger</label>
             <label><input type="checkbox" id="tVol" checked> Volume</label>
           </div>
         </div>
         <div id="chartNote" class="muted sm"></div>
         <div id="priceChart" class="chart-main"></div>
+        <details id="indFold"><summary class="muted sm">RSI and MACD</summary></details>
         <div id="indPanes">
           <div class="sublabel">RSI (14)</div>
           <div id="rsiChart" class="chart-sub"></div>
@@ -364,7 +365,6 @@
     </div>
     </div>
     <div class="pf-panel hidden" data-pftab="records">
-    <div class="card hidden" id="divMissCard"><div class="card-h"><h3>Dividends not recorded</h3><span class="muted sm">Yahoo lists these as paid while you held the shares. Record what your broker paid.</span></div><div id="divMiss" class="tablewrap"></div></div>
     <div class="card" id="recordCard">
       <div class="card-h"><h3>Record a transaction</h3><span class="muted sm">Prices in the asset's trading currency. Add the date so P&amp;L includes currency moves.</span></div>
       <div class="form-row">
@@ -385,6 +385,7 @@
         <div class="form-row"><button class="btn ghost" id="btnPaste">Add these</button></div>
       </details>
     </div>
+    <div class="card hidden" id="divMissCard"><div class="card-h"><h3>Dividends not recorded</h3><span class="muted sm">Yahoo lists these as paid while you held the shares. Record what your broker paid.</span></div><div id="divMiss" class="tablewrap"></div></div>
     <div class="card">
       <div class="card-h"><h3>Transactions</h3></div>
       <div id="txTable" class="tablewrap"></div>

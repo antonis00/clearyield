@@ -241,7 +241,13 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   await p.reload(); await p.waitForFunction(() => state.stock && document.querySelector("#researchBody").style.opacity === "1", null, { timeout: SLOW });
   const layersKept = await layers();
   await p.click("#tBb"); await p.waitForTimeout(150);
-  expect("research: the chart's layers start on and a change is remembered", layersAtStart.every(Boolean) && layersKept.join() === "true,false,true" && (await layers()).every(Boolean), `${layersAtStart} / ${layersKept}`);
+  expect("research: Bollinger starts off, the other layers on, and a change is remembered", layersAtStart.join() === "true,false,true" && layersKept.every(Boolean) && (await layers()).join() === "true,false,true", `${layersAtStart} / ${layersKept}`);
+  // RSI and MACD are folded until opened, and stay as you left them
+  const folded = await p.evaluate(() => document.querySelector("#indPanes").classList.contains("hidden"));
+  await p.click("#indFold summary"); await p.waitForTimeout(400);
+  const unfolded = await p.evaluate(() => !document.querySelector("#indPanes").classList.contains("hidden") && !!document.querySelector("#rsiChart canvas"));
+  await p.click("#indFold summary"); await p.waitForTimeout(300);
+  expect("research: RSI and MACD are folded until you open them", folded && unfolded);
   // The overall score opens its make-up: the Factor scores card, scrolled to just below the search bar and lit up
   await p.evaluate(() => window.scrollTo(0, 0));
   await p.click("#rScore"); await p.waitForTimeout(900);
@@ -618,7 +624,7 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
     [el.dataset.pftab, [...el.querySelectorAll(".card-h h3")].map((h) => h.firstChild.textContent.trim()).join(",")])));
   expect("portfolio: each tab holds its cards, in the order you act on them", cardsOf.overview === "Positions"
     && cardsOf.invest === "Invest this month,Cash at your broker,Your plan,Rebalancing" && /^Your performance vs benchmark.*,Risk,Core & satellite,Stress test$/.test(cardsOf.performance)
-    && cardsOf.records === "Dividends not recorded,Record a transaction,Transactions,Tax year", JSON.stringify(cardsOf));
+    && cardsOf.records === "Record a transaction,Dividends not recorded,Transactions,Tax year", JSON.stringify(cardsOf));
   await pfTab("overview");
   await p.click("#pfToRecord");
   await p.waitForFunction(() => document.activeElement?.id === "hTicker", null, { timeout: 5000 }).catch(() => {});
