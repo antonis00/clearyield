@@ -1013,15 +1013,21 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   expect("dashboard: the small map shows only the shaded corner", corner.all && corner.n === corner.inZone && corner.x === corner.z - 2 && corner.y === corner.z - 2, JSON.stringify(corner));
   // Hovering a dot names the company; the corner's stocks are named on the map itself
   // the dot furthest from any other, since with hundreds of stocks a dot can sit under another one
-  const dot = await p.evaluate(() => {
+  const aim = () => p.evaluate(() => {
     state.charts.dashOppChart.canvas.scrollIntoView({ block: "center" });
     const c = state.charts.dashOppChart, pts = c.getDatasetMeta(0).data, r = c.canvas.getBoundingClientRect();
     let best = 0, far = -1;
     pts.forEach((m, i) => { const d = Math.min(...pts.map((o, j) => (i === j ? Infinity : Math.hypot(o.x - m.x, o.y - m.y)))); if (d > far) { far = d; best = i; } });
     return { x: r.left + pts[best].x, y: r.top + pts[best].y, t: c.data.datasets[0].data[best].row.ticker };
   });
-  await p.mouse.move(dot.x, dot.y); await p.waitForTimeout(300);
-  const tip = await p.evaluate(() => { const t = state.charts.dashOppChart.tooltip; return { shown: t.opacity > 0, lines: (t.body || []).flatMap((b) => b.lines) }; });
+  // The page above may still be loading and move the map after it's aimed at: aim again
+  let dot, tip;
+  for (let i = 0; i < 6; i++) {
+    dot = await aim(); await p.mouse.move(5, 5); await p.mouse.move(dot.x, dot.y); await p.waitForTimeout(300);
+    tip = await p.evaluate(() => { const t = state.charts.dashOppChart.tooltip; return { shown: t.opacity > 0, lines: (t.body || []).flatMap((b) => b.lines) }; });
+    if (tip.shown && tip.lines.some((l) => l.includes(dot.t))) break;
+    await p.waitForTimeout(700);
+  }
   expect("dashboard: hovering a dot on the map names the company", tip.shown && tip.lines.some((l) => l.includes(dot.t)), tip.lines.join(" | "));
   await p.click("#dashOppChart"); await p.waitForTimeout(400);
   expect("dashboard: the opportunity card opens Opportunities", (await p.evaluate(() => location.hash)) === "#opportunities");
