@@ -770,3 +770,21 @@ nav a:hover .nav-svg .hole, nav a.active .nav-svg .hole, nav a:hover .nav-svg .i
 .h-total { align-self: flex-end; padding-bottom: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ord-clash { margin: 10px 0; }
 .peer-low { color: var(--accent); }
+/* This month: the first thing on the dashboard */
+#monthBody { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 12px 32px; align-items: start; }
+#monthBody > .muted { grid-column: 1 / -1; }
+#monthBody .l { color: var(--muted); font-size: 13px; }
+#monthBody .s { font-size: 13px; margin-top: 3px; }
+.month-v { font-size: 2rem; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.month-do { border-left: 1px solid var(--line); padding-left: 32px; }
+.month-first { display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 1.15rem; font-weight: 600; margin: 6px 0; line-height: 1.4; }
+.month-first .btn { flex: none; }
+.month-rest { list-style: none; margin: 10px 0 0; padding: 0; }
+.month-rest li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.month-rest .btn { flex: none; }
+@media (max-width: 700px) {
+  #monthBody { grid-template-columns: 1fr; }
+  .month-do { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+  .month-first { flex-direction: column; align-items: stretch; text-align: left; }
+  .month-first .btn { text-align: center; }
+}

@@ -608,6 +608,11 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   await p.click("#ordPlan .ord-discard");
   expect("orders: Discard drops the suggestion, keeping the amount", !(await p.evaluate(() => document.querySelector("#ordPlan").innerHTML.trim())) && (await p.inputValue("#ordMoney")) === "3000"
     && !(await p.evaluate(async () => (await fetch("/api/orders")).json())).open.length);
+  // This month, first on the dashboard: what you have, what to do, and a button that takes you to it
+  await nav("dashboard"); await p.waitForSelector("#monthBody .month-v", { timeout: SLOW });
+  const month = await p.evaluate(() => ({ first: document.querySelector("#view-dashboard > .card").id, text: document.querySelector("#monthBody").innerText.replace(/\s+/g, " "), btns: document.querySelectorAll("#monthBody [data-month]").length }));
+  expect("dashboard: This month comes first, says what you have and what to do", month.first === "monthCard" && /You have/.test(month.text) && /to do/i.test(month.text) && !/NaN|undefined/.test(month.text), JSON.stringify(month));
+  await nav("portfolio"); await p.waitForTimeout(800);
   // Each tab holds its cards: what you hold, then investing this month, then how it went, then the records
   const cardsOf = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll("#view-portfolio .pf-panel")].map((el) =>
     [el.dataset.pftab, [...el.querySelectorAll(".card-h h3")].map((h) => h.firstChild.textContent.trim()).join(",")])));

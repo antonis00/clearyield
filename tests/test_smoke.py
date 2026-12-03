@@ -166,7 +166,7 @@ def _reset():
     """Clear the user tables so a test starts from an empty app."""
     from backend import db
     db.init()
-    for table in ("transactions", "watchlist", "journal", "alerts", "settings", "score_history", "buckets", "orders"):
+    for table in ("transactions", "watchlist", "journal", "alerts", "settings", "score_history", "buckets", "orders", "cash"):
         db.x(f"DELETE FROM {table}")
 
 
@@ -1869,11 +1869,11 @@ def test_compare_starts_with_todays_popular_companies():
     _reset()
     with TestClient(app) as c:
         s = c.get("/api/compare/start").json()
-        assert s["tickers"] == s["popular"] == data.DEMO_POPULAR[:5] and s["benchmark"] == "SPY"
+        assert s["tickers"] == s["popular"] == data.DEMO_POPULAR[:5] and s["benchmark"] == "ACWI"
         real = data.most_traded
         data.most_traded = lambda n=3: []
         try:
-            assert c.get("/api/compare/start").json()["tickers"] == ["SPY"]
+            assert c.get("/api/compare/start").json()["tickers"] == ["ACWI"]
         finally:
             data.most_traded = real
     # Yahoo's list: large companies only, kept an hour
@@ -6133,6 +6133,40 @@ def test_user_testing_true_answers():
     finally:
         data.DEMO = real
     assert np is not None
+
+
+def test_this_month_card_says_what_to_do():
+    """One thing to do, in order: set a plan, invest what's free, place approved orders, pay in what's missing, then
+    nothing. The amount is the Invest card's own, and two buys of one fund are one order."""
+    import datetime as dt
+
+    from backend import data
+    _reset()
+    with TestClient(app) as c:
+        keys = lambda: [t["key"] for t in c.get("/api/month").json()["todo"] if t["key"] != "dividends"]  # noqa: E731
+        c.post("/api/settings", json={"plan": {"monthly": 0}})
+        assert keys() == ["plan"] and c.get("/api/month").json()["held"] is False
+        px = float(data.history("SPY", "1y")["Close"].iloc[-1])
+        c.post("/api/transactions", json={"ticker": "SPY", "kind": "buy", "date": "2025-06-02", "shares": 10, "price": px})
+        c.post("/api/settings", json={"base_currency": "USD", "targets": {"ETFs": 100, "Stocks": 0, "Crypto": 0}, "plan": {"monthly": 1000}})
+        d = c.get("/api/month").json()
+        assert keys() == ["invest"] and abs(d["todo"][0]["amount"] - 1000) < 0.01 and "SPY" in d["todo"][0]["text"]
+        c.post("/api/cash", json={"kind": "deposit", "amount": 400, "currency": "USD", "date": dt.date.today().isoformat()})
+        d = c.get("/api/month").json()
+        assert abs(d["todo"][0]["amount"] - 400) < 0.01 and d["cash"] == 400, "never more than the cash there is"
+        c.post("/api/orders", json={"orders": [{"ticker": "SPY", "side": "buy", "shares": 400 / px, "limitPrice": px}]})
+        assert keys() == ["place", "deposit"]
+        c.post("/api/orders/%d/cancel" % c.get("/api/orders").json()["open"][0]["id"])
+        c.post("/api/settings", json={"plan": {"monthly": 0}})
+        assert keys() == ["invest", "plan"]
+        c.post("/api/settings", json={"plan": {"monthly": 1000}})
+        c.post("/api/transactions", json={"ticker": "SPY", "kind": "buy", "date": dt.date.today().isoformat(), "shares": 1000 / px, "price": px})
+        assert keys() == [], "the month's money is in: nothing to do"
+        # A stock at its cap sends its share to the core fund, in one order with the fund's own
+        c.post("/api/transactions", json={"ticker": "AAPL", "kind": "buy", "date": "2025-06-02", "shares": 50, "price": 100})
+        c.post("/api/settings", json={"targets": {"ETFs": 50, "Stocks": 50, "Crypto": 0}, "max_holding": 10})
+        o = c.post("/api/orders/plan", json={"new_money": 50000, "fractional": True}).json()["orders"]
+        assert len({x["ticker"] for x in o}) == len(o), [x["ticker"] for x in o]
 
 
 def test_orders_respect_the_cap_and_the_fees():

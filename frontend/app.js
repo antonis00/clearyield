@@ -456,8 +456,39 @@ async function loadSetup() {
 $("#btnSetupShow").onclick = async () => { await api("/api/setup/dismiss", { method: "POST", body: { dismissed: false } }); location.hash = "#dashboard"; };
 $("#setupHide").onclick = async () => { await api("/api/setup/dismiss", { method: "POST", body: { dismissed: true } }); loadSetup(); toast("Hidden. Settings' Data card can show it again."); };
 
+// This month: what you have, whether it beat the benchmark, and the one thing to do now with its button. The rest of
+// what's waiting is listed under it. The same figures as Invest this month (plan.this_month), so they always agree.
+async function loadMonth() {
+  const el = $("#monthBody");
+  if (!el.children.length) loading(el, "Looking at your month…");
+  let d;
+  try { d = await api("/api/month"); } catch (e) { el.innerHTML = `<div class="muted">${esc(e.message)}</div>`; return; }
+  const b = d.base, [first, ...rest] = d.todo, clash = targetClash(state.meta?.settings?.targets, state.meta?.settings?.core_target);
+  const about = isNum(d.ahead) && Math.abs(d.ahead) < Math.max(1, d.value * 0.005);
+  const vs = !isNum(d.ahead) ? "" : about ? `About level with the same money in ${esc(d.benchmark)}` : `<b class="${cls(d.ahead)}">${money(Math.abs(d.ahead), b, 0)} ${d.ahead > 0 ? "ahead of" : "behind"}</b> the same money in ${esc(d.benchmark)}`;
+  const have = d.held ? `<div class="month-have"><div class="l">You have</div><div class="month-v">${money(d.value + Math.max(0, d.cash || 0), b, 0)}</div>
+      <div class="s">${isNum(d.gain) ? `<b class="${cls(d.gain)}">${money(d.gain, b, 0)}</b> total gain` : ""}${d.cash >= 1 ? ` · includes ${money(d.cash, b, 0)} cash` : ""}</div>${vs ? `<div class="s">${vs}</div>` : ""}</div>`
+    : `<div class="month-have"><div class="l">You have</div><div class="month-v">Nothing yet</div><div class="s muted">Your first purchase starts here.</div></div>`;
+  const btn = (t, main) => `<a class="btn${main ? "" : " ghost sm"}" href="#${esc(t.goto)}" data-month="${esc(t.key)}">${esc(t.button)}</a>`;
+  const day = new Date(`${d.next}T00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+  el.innerHTML = `${have}<div class="month-do"><div class="l">${esc(d.month)}${first ? ` · ${d.todo.length} thing${d.todo.length > 1 ? "s" : ""} to do` : ""}</div>
+    ${first ? `<div class="month-first"><span>${esc(first.text)}</span>${btn(first, true)}</div>` : `<div class="month-first"><span>✓ Nothing to do until ${esc(day)}.</span></div>`}
+    ${rest.length || clash ? `<ul class="month-rest">${rest.map((t) => `<li><span>${esc(t.text)}</span>${btn(t)}</li>`).join("")}${clash ? `<li><span>Your two kinds of target disagree, so advice would too.</span><button type="button" class="btn ghost sm" id="monthMatch">Match them</button></li>` : ""}</ul>` : ""}</div>`;
+  $$("[data-month]", el).forEach((a) => a.onclick = (e) => {
+    if (e.ctrlKey || e.metaKey || e.button) return;
+    e.preventDefault();
+    const t = d.todo.find((x) => x.key === a.dataset.month);
+    location.hash = `#${t.goto}`;
+    const at = { invest: "#ordCard", place: "#ordOpen", plan: "#planCard", deposit: "#cashCard", dividends: "#divMissCard" }[t.key];
+    setTimeout(() => {
+      if (t.key === "invest") { $("#ordMoney").value = +t.amount.toFixed(2); $("#ordMoney").dataset.auto = $("#ordMoney").value; prepareOrders(); }
+      if (at) $(at).scrollIntoView({ block: "start" });
+    }, 600);
+  });
+  const mm = $("#monthMatch"); if (mm) mm.onclick = async () => { await matchTargets(clash.match); loadMonth(); };
+}
 async function loadDashboard() {
-  loadSetup();
+  loadSetup(); loadMonth();
   const strip = $("#macroStrip");
   if (!strip.children.length) loading(strip, "Loading markets…");
   api("/api/macro").then((m) => {

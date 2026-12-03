@@ -662,6 +662,15 @@ def stress_get():
         raise HTTPException(409, str(e))
 
 
+@app.get("/api/month")
+def month_get():
+    """What you have, how it compares and what to do now: plan.this_month()."""
+    try:
+        return ok(plan.this_month(db.get_settings()))
+    except ledger.LedgerError as e:
+        raise HTTPException(409, str(e))
+
+
 @app.get("/api/setup")
 def setup_get():
     """The dashboard's first-run checklist: each step ticked from what's saved (firstrun.summary)."""

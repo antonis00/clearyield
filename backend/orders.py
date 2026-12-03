@@ -280,6 +280,7 @@ def plan(settings, new_money=0.0, sell=False, fractional=False, picks=None):
         else:
             out["notes"].append(f"{names} reached your {cap:.0%} limit for one holding, and you hold no core fund to take the rest: "
                                 f"{extra:,.0f} {base} is left over.")
+    _join_same(out, base, costs)
     out["classes"] = [{"assetClass": c, "target": tgt[c], "now": val[c] / total,
                        "after": held_after[c] / (total + spent - raised) if total + spent - raised else 0} for c in classes]
     out["spend"] = spent - raised  # buys less sales, in the base currency
@@ -289,6 +290,23 @@ def plan(settings, new_money=0.0, sell=False, fractional=False, picks=None):
     if not out["orders"] and not out["notes"] and amounts:
         out["notes"].append("Nothing to do: every amount came to less than one order.")
     return out
+
+
+def _join_same(out, base, costs):
+    """Two buys of one holding (its class's share, and what others at their cap couldn't take) are one order: one fee."""
+    joined = []
+    for o in out["orders"]:
+        first = next((x for x in joined if x["ticker"] == o["ticker"] and x["side"] == o["side"] == "buy"), None)
+        if not first:
+            joined.append(o)
+            continue
+        out["fees"] -= first["fee"] + o["fee"]
+        first["shares"] = round(first["shares"] + o["shares"], 8)
+        first["value"] += o["value"]
+        first["fee"] = fee_of(first["value"], first["currency"], base, costs)
+        first["reason"] += " " + o["reason"]
+        out["fees"] += first["fee"]
+    out["orders"] = joined
 
 
 def _sale_gain(ticker, shares, price):

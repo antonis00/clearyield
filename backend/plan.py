@@ -50,6 +50,46 @@ def _mix(summary):
     return mix
 
 
+def this_month(settings, today=None):
+    """The dashboard's first card: what you have, whether it beat the benchmark, and what to do now, most pressing
+    first. Built from the same figures as the Invest card, so the two can't disagree."""
+    today = today or dt.date.today()
+    s = portfolio.summary(settings)
+    s.pop("_series", None)
+    p = summary({**settings, "plan": {**(settings.get("plan") or {}), "goal": 0}}, today)  # the goal's simulation isn't needed here
+    base, m = p["base"], p["thisMonth"]
+    cash = (p["cash"] or {}).get("balance")
+    same = s.get("sameMoney")
+    out = {"base": base, "month": p["month"], "held": bool(s["positions"]), "value": s.get("total") or 0.0, "cash": cash,
+           "gain": s.get("totalGain"), "ahead": (s["total"] - same["value"]) if same else None,
+           "benchmark": same["ticker"] if same else None, "missing": s.get("missing") or [],
+           "since": min((r["date"] for r in db.q("SELECT date FROM transactions WHERE date <> ''")), default=None),
+           "next": (dt.date(today.year + (today.month == 12), today.month % 12 + 1, 1)).isoformat(), "todo": []}
+    todo = out["todo"]
+    if s.get("incomplete"):
+        todo.append({"key": "data", "text": f"No current price for {', '.join(out['missing'])}, so totals are incomplete.", "button": "See portfolio", "goto": "portfolio"})
+    waiting = orders.open_orders()
+    if waiting:
+        n = len(waiting)
+        todo.append({"key": "place", "text": f"Place {'your approved order' if n == 1 else f'your {n} approved orders'} at your broker, then mark {'it' if n == 1 else 'them'} done.",
+                     "button": "See orders", "goto": "portfolio/invest"})
+    money = min(m["left"], p["cash"]["free"]) if p["cash"] and p["monthly"] else (p["cash"]["free"] if p["cash"] else m["left"])
+    if money >= max(1.0, 0.005 * p["monthly"]):
+        buy = ", ".join(f"{o['ticker']} ({o['value']:,.0f})" for o in m["orders"][:3]) if abs(money - m["left"]) < 1 else ""
+        todo.append({"key": "invest", "amount": money, "text": f"Invest {money:,.0f} {base}" + (f": {buy}" if buy else "") + ".", "button": "Prepare orders", "goto": "portfolio/invest"})
+    elif p["monthly"] and m["left"] >= max(1.0, 0.005 * p["monthly"]):
+        todo.append({"key": "deposit", "text": f"Pay {m['left']:,.0f} {base} into your broker for this month, and record it under Cash.", "button": "Record cash", "goto": "portfolio/invest"})
+    if not p["monthly"]:
+        todo.append({"key": "plan", "text": "Set what you invest each month, and this card tells you what to do with it.", "button": "Set it", "goto": "portfolio/invest"})
+    try:
+        n = len(portfolio.unrecorded_dividends())
+    except data.DataError:
+        n = 0
+    if n:
+        todo.append({"key": "dividends", "text": f"{n} dividend{'s' if n > 1 else ''} to record.", "button": "Record", "goto": "portfolio/records"})
+    return out
+
+
 def summary(settings, today=None, with_orders=True):
     today = today or dt.date.today()
     p = settings.get("plan") or {}

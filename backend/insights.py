@@ -1026,7 +1026,7 @@ def portfolio_points(settings):
             f"on {p['dayTo']}" if p["dayFrom"] == p["dayTo"] else f"over each holding's latest day ({p['dayFrom']} to {p['dayTo']})")
         items.append({"tone": (p["dayPnl"] > 0) - (p["dayPnl"] < 0), "ticker": None, "priority": 3, "kind": "portfolio", "short": True,
                       "text": f"Your portfolio {'gained' if p['dayPnl'] >= 0 else 'lost'} {money(abs(p['dayPnl']))} ({p['dayPnl'] / before:+.2%}) {when}. "
-                              f"It's worth {money(p['total'])}, {money(p['pnl'])} ({p['pnlPct']:+.2%}) against what you paid."})
+                              f"It's worth {money(p['total'])}, with a total gain of {money(p['totalGain'])} (sales and dividends included)."})
     # Only satellite over its share (the riskier side) is worth a line every day; more in core than the target
     # needs no action, and a daily reminder would only nudge buying single stocks
     cs = p.get("coreSatellite") or {}
