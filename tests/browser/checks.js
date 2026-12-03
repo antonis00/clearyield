@@ -78,7 +78,7 @@ const CHECKS = {
     const hid = (await post(page, "/api/backup", null, "GET")).body.transactions[0].id;
     await post(page, `/api/holdings/${hid}`, null, "DELETE");
     const dialogs = []; page.on("dialog", (d) => { dialogs.push(d.message()); d.accept(); });
-    await page.setInputFiles("#restoreFile", path); await page.waitForTimeout(2500);
+    await Promise.all([page.waitForEvent("load", { timeout: 60000 }), page.setInputFiles("#restoreFile", path)]); await page.waitForTimeout(800);  // the app loads the page again after a restore
     expect("asks first and says what is in the file", dialogs[0]?.includes("1 transactions") && dialogs[0]?.includes("1 journal"), dialogs[0]);
     const after = (await post(page, "/api/backup", null, "GET")).body;
     expect("holding is back", after.transactions.length === 1 && after.transactions[0].note === "core");
