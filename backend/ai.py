@@ -366,7 +366,8 @@ def brief_data(ctx):
                                        "Return, year to date": _f_pct(st.get("ytd")), "Return, 1 year": _f_pct(st.get("ret1y")),
                                        "Annual growth rate, 5 years": _f_pct(st.get("ret5yCagr")), "Volatility, 1 year (annualised)": _f_pct(st.get("vol1y")),
                                        "Largest fall from a peak, 1 year": _f_pct(st.get("maxDD1y")), "Sharpe ratio, 1 year": _f_num(st.get("sharpe1y")),
-                                       "Beta": _f_num(i.get("beta"))},
+                                       # Said what it is: a model called a week's rise "self-driven" from a negative beta
+                                       "Beta (how the price moved with a US market index over years; it doesn't explain a single day's or week's move)": _f_num(i.get("beta"))},
         "ClearYield scores": {"Composite": f"{sc['composite']:.1f} out of 100" if sc.get("composite") is not None else "not scored",
                               "Stance": sc.get("stance"),
                               **{f"{scoring.factor_name(k).capitalize()} factor": (f"{v:.1f} out of 100" if v is not None else "doesn't apply or no data") for k, v in sc["factors"].items()},

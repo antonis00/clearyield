@@ -6418,6 +6418,17 @@ def test_ask_after_second_user_test():
     by = {"2022": 1.0, "2023": 1.0, "2024": 1.0, "2025": 0.9}
     assert "2025: -10%" in agent._dividend_cuts(by, paid) and agent._dividend_cuts({**by, "2025": 1.1}, paid).startswith("no:")
     assert "too few" in agent._dividend_cuts({"2025": 1.0}, paid)
+    # The real model's slips (Dec 2026): a comparison against its own figures, a field name printed, a forecast
+    # question answered with analysts' targets
+    assert agent.contradictions("volatility is **13.4 %**, lower than the portfolio's (**10.2 %**)") and not agent.contradictions("9.1% is lower than 10.2%, and 5% higher than 3%")
+    assert agent.plain_fields('The "was_it_cut" flag', ['{"was_it_cut":"no"}']) == "The was it cut flag"
+    import datetime as dt
+    assert agent.contradictions("What the data tells us today (Friday 3 Dec 2026)", dt.date(2026, 12, 4)) and not agent.contradictions("today (04 December 2026)", dt.date(2026, 12, 4))
+    signals = agent.drop_targets("get_stock", """{"Price":{"Analyst consensus":"buy"},"Signals":["Up 5%","Analysts' mean target is +0% from here (38 analysts)"]}""")
+    assert json.loads(signals) == {"Price": {}, "Signals": ["Up 5%"]}, signals
+    kept = agent.drop_targets("get_stock", """{"Price":{"Last price":"1 USD","Analysts' mean target price":"2 USD","Target vs last price":"5%","Number of analysts":40}}""")
+    assert json.loads(kept) == {"Price": {"Last price": "1 USD"}} and "left out" in agent.drop_targets("get_analysts", "{}")
+    assert "proprietary" in agent.SYSTEM and "candidates, never holdings" in agent.SYSTEM
     assert set(("get_stress", "draft_orders")) <= set(agent.PRIVATE_TOOLS) and set(("get_stress", "draft_orders")) <= set(agent.AMOUNT_TOOLS)
 
     db.x("INSERT INTO transactions (ticker, kind, date, shares, price) VALUES ('SPY', 'buy', '2025-06-02', 100, 60)")

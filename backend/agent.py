@@ -36,12 +36,18 @@ SYSTEM = (
     "work a figure out; a difference of two percentages is in percentage points.\n"
     "- Rose or fell, beat or missed: as the data's sign says. Scores run 0-100, higher is better: a high calm score "
     "means a steady price, LOW risk.\n"
-    "- Diversification: use measured correlations (fits_your_portfolio, or compare with the holdings), never a "
+    "- Diversification: use measured correlations (fits your portfolio, or compare with the holdings), never a "
     "sector's reputation.\n"
     "- Nobody knows a future price or return: asked for one, say so first. An analysts' target is an opinion with no date, never "
     "what a price will be. Cheap or undervalued against peers only if the data says it beats most of its sector on value.\n"
     "- Money questions: use the app's own amounts (the new money core needs, what's left this month) as given; never work out another.\n"
-    "- Why a price moved: say over which days, and that news near a move needn't be its cause.\n"
+    "- Why a price moved: say over which days, and that news near a move needn't be its cause. Beta is how a price moved "
+    "with the market over years; it never explains one week's move.\n"
+    "- Held means listed by get_portfolio. Stocks from a screen, the opportunities or a fit list are candidates, never "
+    "holdings: never give their figures as a holding's.\n"
+    "- With no sector rank in the data, say nothing about how a score compares with its sector. The app's scores are open: "
+    "every metric, threshold and weight is shown on the Research page and in Settings; never call them proprietary or undisclosed.\n"
+    "- Today's date is the one given with the question; a stock's latest trading day can be earlier.\n"
     "- Write for a reader: never print the data's field names (words_with_underscores); say what they mean.\n"
     "- Share of peers: 'higher than 39%' means 61% score the same or higher. Never turn it round.\n"
     "- Never describe an article beyond the lines given; quotation marks only for a source's exact words.\n"
@@ -130,7 +136,7 @@ def get_stock(ticker):
     d.pop("What the scores mean", None)  # said once in the instructions
     peers = insights.sector_ranks(t, settings) if inf.get("assetClass") == "Stocks" else None
     if peers and peers.get("pending"):
-        d["Within its sector"] = "not available yet: the sector table is being prepared"
+        d["Within its sector"] = "not available yet (the sector table is being prepared): no comparison with its sector can be made"
     elif peers:
         d["Within its sector"] = {"sector": peers["sector"], "other stocks compared": peers["others"],
                                   **{f"{scoring.factor_name(k)} score beats": f"higher than {_f_pct(v['beats'], 0)} of {v['of']} others; {_f_pct(1 - v['beats'], 0)} score the same or higher (their middle: {_f_num(v['median'], 0)})"
@@ -145,7 +151,7 @@ def get_stock(ticker):
         last, prev = c.index[-1], c.index[-2]
         d["Latest trading day"] = {"date": f"{last:%Y-%m-%d}", "price (the close, or the latest price while trading)": f"{_f_num(c.iloc[-1])} {inf.get('currency') or ''}".strip(),
                                    "change from the day before": _f_pct(c.iloc[-1] / c.iloc[-2] - 1, 2) + f" (from {prev:%Y-%m-%d})",
-                                   "is today": bool(last.date() == __import__("datetime").date.today())}
+                                   "is today": (lambda today: "yes" if last.date() == today else f"no: today is {today:%A %d %B %Y}")(__import__("datetime").date.today())}
     return d
 
 
@@ -174,6 +180,7 @@ def get_opportunities(markets=None):
     return {
         "top_ranked": [short(r) for r in o["top"]],
         "fits_your_portfolio": [short(r, {"fit": _f_num(r["fit"], 1), "moves_with_your_portfolio": _f_num(r["corr"], 2)}) for r in o["fit"]],
+        "note": "candidates from the app's list, not holdings (none of them need be held)",
         "rules": "Top ranked: highest overall score, at most 3 per sector. Fit: average of score and how little it moved with what you hold "
                  "(2 years of weekly returns in your base currency; correlation 1 = in step).",
     }
@@ -314,7 +321,7 @@ def get_dividends(ticker):
     return {"ticker": t, "per_share_currency": data.info(t).get("currency"), "latest_payment": f"{paid[-1][1]:,.4f} on {paid[-1][0]}",
             "total_per_year": {y: f"{by_year[y]:,.4f}" + (" (year so far)" if y == str(pd.Timestamp.today().year) else "") for y in years},
             "paid_in_past_12_months": f"{last_year:,.4f}", "yield_on_past_12_months": _f_pct(last_year / price, 2) if price else None,
-            "payments_listed": len(paid), "was_it_cut": _dividend_cuts(by_year, paid)}
+            "payments_listed": len(paid), "falls in the yearly totals": _dividend_cuts(by_year, paid)}
 
 
 def get_price_history(ticker, start, end=None):
@@ -809,6 +816,19 @@ PREFETCH_RISK = re.compile(r"\b(risk|risky|riskier|safe|crash(es)?|lose|downturn
 PREFETCH_DIV = re.compile(r"\b(dividends?|payout|yield)\b", re.I)
 PREFETCH_MONEY = re.compile(r"\b(?:do with|invest|put|spend|add|deploy)\b[^.?!]{0,30}?(\d[\d,.]*)\s?(k\b|thousand)?", re.I)
 PREDICTION = re.compile(r"\bwhat (?:will|would)\b.*\b(?:price|worth|be)\b|\bpredict|\bforecast\b|\bwill\b.*\b(?:go up|go down|rise|fall|crash|reach|hit|double)\b|\bguarantee", re.I)
+# For a question that asks for a future price, analysts' targets are left out of the look-ups: given them, a model
+# that had said nobody can know went on to "the consensus expects little change"
+_TARGET_FIELDS = re.compile(r'"(?:Analysts\' mean target price|Target vs last price|Analyst consensus|Number of analysts)":(?:"[^"]*"|[\d.]+),?'
+                            r'|"Analysts\' mean target is[^"]*",?')
+
+
+def drop_targets(name, text):
+    """A tool's result without analysts' targets and consensus (for a question asking for a prediction)."""
+    if name == "get_analysts":
+        return json.dumps({"analysts": "left out: the question asks for a future price, which analysts' targets don't tell"})
+    return _TARGET_FIELDS.sub("", text).replace(",}", "}").replace(",]", "]")
+
+
 PREDICTION_NOTE = ("(Nobody can know a future price, return or direction. Say that first, plainly. Then give only what the data says about today. "
                    "Never give a level, a range or a direction for a future date, and never present analysts' targets as where the price will be.)")
 CLAIM = re.compile(r"\b(since|because|now that|given that|after|as)\b[^.?!]{0,60}\b(cut|halved|fell|dropped|doubled|lost|missed|stopped|raised|collapsed|went bankrupt|merged|was bought)\b", re.I)
@@ -1219,9 +1239,12 @@ def _ask(question, follow):
     # What the question plainly needs, looked up at once and handed over with it: often the model can answer in its
     # first call, and otherwise it asks only for what's still missing
     plan = prefetch(q)
+    predicting = bool(PREDICTION.search(q))
     if plan:
         found = []
         for (name, args), (out, ok) in zip(plan, run_tools(plan)):
+            if predicting:
+                out = drop_targets(name, out)
             facts.append(out)
             if name in PRIVATE_TOOLS and ok:
                 private |= _numbers(out)
@@ -1268,6 +1291,8 @@ def _ask(question, follow):
         results = []
         _say(looking=[{"tool": n, "args": a} for _, n, a in tool_calls])
         for (cid, name, args), (out, ok) in zip(tool_calls, run_guarded([(n, a) for _, n, a in tool_calls], private)):
+            if predicting:
+                out = drop_targets(name, out)
             facts.append(_as_fact(name, out))
             if name in PRIVATE_TOOLS and ok:
                 private |= _numbers(out)
@@ -1288,10 +1313,11 @@ def _ask(question, follow):
     if c.get("_cut"):
         text += "\n\n_(The answer ran out of room and may be cut short: ask about one part at a time for the rest.)_"
     _say(phase="checking")
+    text = plain_fields(text, facts[1:])
     data = [f for n, f in enumerate(facts) if n and n not in web] + [f for e in earlier for f in e["facts"]]
     pages = [f for n, f in enumerate(facts) if n in web] + [f for e in earlier for f in e.get("web", [])]
     checked = lambda t: check_answer(t, data, pages, q)
-    problems = lambda ch: len(ch["unmatched"]) + len(ch["quotes"])
+    problems = lambda ch: len(ch["unmatched"]) + len(ch["quotes"]) + len(ch.get("contradictions") or ())
     check, revised = checked(text), None
     if problems(check):
         # Figures neither in the data nor worked out from it, and quotes the sources don't have word for word: the
@@ -1299,12 +1325,13 @@ def _ask(question, follow):
         # left is marked in the answer.
         _say(phase="revising", problems=problems(check))
         try:
-            draft = _revise(c, f"(Today is {today:%A %d %B %Y}.)\n{q}", facts[1:] + [f for e in earlier for f in e["facts"] + e.get("web", [])], text, check["unmatched"], check["quotes"], check.get("direction") or ())
+            draft = _revise(c, f"(Today is {today:%A %d %B %Y}.)\n{q}", facts[1:] + [f for e in earlier for f in e["facts"] + e.get("web", [])], text, check["unmatched"], check["quotes"], check.get("direction") or (), check.get("contradictions") or ())
+            draft = plain_fields(draft, facts[1:]) if draft else draft
             calls += 1
             again = checked(draft) if draft else None
             # ... and says about as much: removing the flagged figures is fine, gutting the answer isn't
             if again and problems(again) < problems(check) and again["checked"] >= 0.7 * (check["checked"] - problems(check)):
-                revised = {"before": check["unmatched"] + check["quotes"], "fixed": problems(check) - problems(again)}
+                revised = {"before": check["unmatched"] + check["quotes"] + check.get("contradictions", []), "fixed": problems(check) - problems(again)}
                 text, check = draft, again
         except (RuntimeError, httpx.HTTPError):
             pass  # the first answer stands, with its problems marked
@@ -1328,10 +1355,52 @@ def check_answer(text, data, pages=(), question=""):
     from_web = [f for f in ch["unmatched"] if f not in turned and one(f, web_text)]
     asked = [f for f in ch["unmatched"] if f not in turned and f not in from_web and one(f, question)]
     ch["unmatched"] = [f for f in ch["unmatched"] if f not in from_web and f not in asked]
-    return {**ch, "web": from_web, "asked": asked, "quotes": ai.check_quotes(text, "\n".join(list(data) + list(pages)))}
+    return {**ch, "web": from_web, "asked": asked, "quotes": ai.check_quotes(text, "\n".join(list(data) + list(pages))),
+            "contradictions": contradictions(text)}
 
 
-def _revise(c, question, findings, draft, figures, quotes=(), direction=()):
+_FIELD = re.compile(r'"([a-z][a-z0-9\']*(?:_[a-z0-9\']+)+)":')
+
+
+def plain_fields(text, facts):
+    """The answer with any of the data's field names (words_with_underscores) written as words: a model printed
+    "was_it_cut" despite the rule."""
+    keys = {k for f in facts for k in _FIELD.findall(f or "")}
+    for k in sorted(keys, key=len, reverse=True):
+        text = re.sub(r'[`"“]?\b' + re.escape(k) + r'\b[`"”]?', k.replace("_", " "), text)
+    return text
+
+
+_MORE = {"lower": -1, "less": -1, "below": -1, "smaller": -1, "higher": 1, "above": 1, "greater": 1, "larger": 1}
+_COMPARED = re.compile(r"(-?\d+(?:\.\d+)?)\s?%[^\d\n.;]{0,40}?\b(" + "|".join(_MORE) + r")\s+than\b[^\d\n;]{0,40}?(-?\d+(?:\.\d+)?)\s?%", re.I)
+
+
+_MONTH = {m[:3].lower(): n for n, m in enumerate(("January February March April May June July August September October "
+                                                    "November December").split(), 1)}
+_TODAY_IS = re.compile(r"\btoday\b[^.\n]{0,20}?\(?(?:[A-Z][a-z]+day,? )?(\d{1,2}) ([A-Z][a-z]{2})[a-z]*\.? (\d{4})")
+
+
+def contradictions(text, today=None):
+    """Comparisons that contradict their own figures ('13.4% lower than 10.2%'), and today given as another date (a
+    model took the latest trading day for today, though the data said it wasn't)."""
+    import datetime as dt
+    today = today or dt.date.today()
+    out = []
+    for m in _TODAY_IS.finditer(text):
+        try:
+            said = dt.date(int(m.group(3)), _MONTH[m.group(2).lower()], int(m.group(1)))
+        except (KeyError, ValueError):
+            continue
+        if said != today:
+            out.append(f"{m.group(0).strip()} (today is {today:%A %d %B %Y}; the latest trading day can be earlier)")
+    for m in _COMPARED.finditer(text):
+        a, way, b = float(m.group(1)), _MORE[m.group(2).lower()], float(m.group(3))
+        if a != b and (a > b) != (way > 0):
+            out.append(re.sub(r"\s+", " ", m.group(0).replace("*", "")).strip())
+    return out
+
+
+def _revise(c, question, findings, draft, figures, quotes=(), direction=(), contradicted=()):
     """The draft with the listed figures corrected from the data or removed, and misquotes quoted exactly or taken out
     of quotation marks, from a fresh conversation."""
     text = "\n".join(findings)[:FINDINGS_LIMIT]
@@ -1344,6 +1413,9 @@ def _revise(c, question, findings, draft, figures, quotes=(), direction=()):
     if figures:
         wrong.append(f"These figures in the draft aren't in the data and can't be worked out from figures in it: {', '.join(figures)}. "
                      "Replace each with the right figure from the data, or remove it (with any claim that rests on it).")
+    if contradicted:
+        wrong.append("These comparisons contradict their own figures: " + "; ".join(f'"{x}"' for x in contradicted) + ". "
+                     "Correct the comparison (or the figure, from the data), or remove it.")
     if quotes:
         wrong.append("These quotations aren't in the data word for word: " + "; ".join(f'"{x}"' for x in quotes) + ". "
                      "Quote the source's exact words, or say it in your own words without quotation marks.")
