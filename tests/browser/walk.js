@@ -151,6 +151,7 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   await research("^TNX");
   expect("research: a yield shows in percent", /^\d[\d,.]*%$/.test(await txt("#rPrice")), await txt("#rPrice"));
   await research("^GSPC");
+  expect("research: jargon in the key statistics is explained", await p.evaluate(() => (([...rows]) => rows.length >= 2 && rows.every((d) => d.querySelector(".info")))([...document.querySelectorAll("#statGrid > div")].filter((d) => /Sharpe|P\/E|Volatility|EV\/EBITDA/.test(d.children[0].textContent)))));
   expect("research: an index shows in points", /^\d[\d,.]*$/.test(await txt("#rPrice")) && !/\$/.test(await txt("#statGrid")), await txt("#rPrice"));
   // A question typed in the top search box runs in the Screener, instead of being looked up as a symbol
   await p.fill("#globalSearch", "gulf dividend payers yielding over 4%"); await p.waitForTimeout(700); await p.press("#globalSearch", "Enter");
@@ -752,6 +753,9 @@ const pfTab = async (t) => { await p.click(`#subnav [data-route="portfolio/${t}"
   expect("score check: each score everywhere, on the deciding and the confirming regions", sc.rows.length === 6 && sc.rows.every((r) => (r.match(/works|suggestive|no evidence|works backwards|not enough data/g) || []).length >= 3)
     && /^Overall score/.test(sc.rows[5]) && /stocks · \d{4}-\d\d to \d{4}-\d\d/.test(sc.meta) && /rank IC/.test(sc.method) && sc.caveats === 8 && sc.regions === 7, JSON.stringify(sc).slice(0, 300));
   expect("score check: the three changes tested, each adopted or not with why", sc.cands.length === 3 && sc.cands.every((r) => /adopted/.test(r)) && !/undefined|NaN/.test(sc.cands.join(" ")), sc.cands.slice(0, 2).join(" | "));
+  const fit = await p.evaluate(() => ["#scTable", "#scCands"].map((x) => { const e = document.querySelector(x); return [x, e.clientWidth, e.scrollWidth]; }));
+  expect("score check: the tables fit their card, no column cut off at the right", fit.every(([, c, w]) => w <= c + 2), JSON.stringify(fit));
+  expect("score check: its terms are explained, the robustness checks in their own fold", await p.evaluate(() => document.querySelectorAll("#scTable th .info").length >= 6 && /first half/.test(document.querySelector("#scChecks").textContent)));
   await p.click('.sc-detail:last-of-type summary'); await p.click('#scKind [data-sc="risk"]'); await p.waitForTimeout(300);
   expect("score check: month by month, a score's IC per date", (await canvasDrawn("#scChart")) && await p.evaluate(() => /Calm: rank IC/.test(state.charts.scChart.data.datasets[0].label)));
   // Round 3 (within the sector) is its own run, started once round 2's is kept: shown when it's done

@@ -120,6 +120,41 @@ const FACTOR_INFO = {
 // A small "i" that explains something on hover or keyboard focus; the text is shown by the floating tooltip below
 const infoIcon = (text) => `<span class="info" tabindex="0" role="img" aria-label="${esc(text)}" data-tip="${esc(text)}">i</span>`;
 const factorInfo = (name) => infoIcon(FACTOR_INFO[name]);
+// Plain words for the jargon on screen, wherever a figure carries one of these names: an "i" beside it says what it
+// means and which way is better. Keep each in step with how the figure is worked out.
+const GLOSSARY = {
+  "Market cap": "The value of all the company's shares at today's price.",
+  "RSI": "Relative strength index, 0 to 100: near 100 the price mostly rose over the past 14 days, near 0 it mostly fell. It describes the recent past; it isn't a signal to buy or sell.",
+  "CAGR": "The yearly growth rate: the steady return each year that would have given the same result over the whole period.",
+  "Volatility": "How much the price swings, as a yearly figure. At 15%, about two years in three end within 15% of their average return; higher means a bumpier ride.",
+  "Drawdown": "The deepest fall from a high to a later low over the period: what someone who bought at the worst moment would have been down at the bottom.",
+  "Sharpe": "Return above cash for each unit of swing. Higher is better: above 1 is good, below 0 did worse than cash.",
+  "Sortino": "Like the Sharpe ratio, but counting only the swings down, since nobody minds swings up. Higher is better.",
+  "Beta": "How much it moved with the market: 1 in step, 0.5 half as much, 0 unrelated, below 0 the other way. Measured over years; it doesn't explain a single day's move.",
+  "P/E": "Price to earnings: the share price over the past year's profit per share, so what you pay for each 1 of yearly profit. Lower is cheaper, though fast growers usually cost more.",
+  "Fwd P/E": "Forward P/E: the share price over the profit per share analysts expect for the coming year.",
+  "P/B": "Price to book: the share price over what the company owns less what it owes, per share. Around 1 means priced at its accounts' value.",
+  "EV/EBITDA": "The whole business's value (shares plus debt, less cash) over its yearly profit before interest, tax and write-offs. Compares companies with different debts; lower is cheaper.",
+  "ROE": "Return on equity: the yearly profit as a share of the owners' money in the company. Higher means each 1 the owners put in earns more.",
+  "Op. margin": "Operating margin: what's left of each 1 of sales after the costs of running the business, before interest and tax.",
+  "Net margin": "What's left of each 1 of sales as profit after every cost, interest and tax.",
+  "Debt/Equity": "Debt as a multiple of the owners' money: 1.5x means 1.5 borrowed for each 1 of equity. Lower is safer (banks work differently).",
+  "Rev. growth": "Sales in the latest quarter against the same quarter a year before.",
+  "EPS growth": "Profit per share in the latest quarter against the same quarter a year before.",
+  "Div. yield": "Dividends paid over the past year as a share of today's price.",
+  "Payout ratio": "The share of the year's profit paid out as dividends. Near or over 100% leaves little room if profit falls.",
+  "Analyst target": "The average price analysts expect in about a year. Their opinion, often optimistic and often wrong; the app doesn't forecast prices.",
+  "Consensus": "Analysts' average rating, from strong buy to sell.",
+  "YTD": "Year to date: since 1 January.",
+  "Money-weighted": "The return on your own money: it counts when each amount went in and came out, so money added before a rise counts more.",
+  "Rank IC": "How well the score's order matched the order of what came next, from -1 to 1: 0 is no better than chance, 1 perfect, below 0 backwards. 0.05 is already useful in practice.",
+  "p": "The chance of a result at least this good if the score ranked no better than chance. Smaller is stronger evidence: under 0.025 counts as working here, under 0.16 as suggestive.",
+  "Months right": "The share of months in which the score ranked what came next better than chance (an IC above 0).",
+  "Top third vs bottom": "On average, how the third of stocks with the highest score did over the months that followed, against the lowest third, each against its own country's average. For Calm, how much less the top third swung.",
+  "IC 1 m / 12 m": "The same rank IC, judged on what came next over 1 month and over 12 months instead.",
+  "Checks": "Whether the verdict holds up: in each stock's own currency, with statements taken as public 120 days after the year end, and in each half of the period on its own (t above about 2 is strong).",
+};
+const term = (label, key = label) => GLOSSARY[key] ? `${label} ${infoIcon(GLOSSARY[key])}` : label;
 // Why a factor has no score, in words, instead of a bare "n/a"
 const ACCOUNTS = ["value", "quality", "growth"];
 const KIND = { ETFs: "funds", Crypto: "crypto", Other: "indexes, currencies and futures" };
@@ -968,14 +1003,14 @@ function bigMoney(v, cur) {
 function renderStats(s) {
   const i = s.info, st = s.stats, cur = i.currency;
   const rows = [
-    ["Market cap", bigMoney(i.marketCap, MAIN_UNIT[i.currency] || i.currency)], ["52w high", priceOf(st.high52, i)], ["52w low", priceOf(st.low52, i)], ["RSI (14)", num(st.rsi, 0)],
-    ["1M", cpct(st.ret1m)], ["3M", cpct(st.ret3m)], ["YTD", cpct(st.ytd)], ["1Y", cpct(st.ret1y)], ["5Y CAGR", cpct(st.ret5yCagr)],
-    ["Volatility 1Y", pct(st.vol1y, 1, false)], ["Max DD 1Y", cpct(st.maxDD1y)], ["Sharpe 1Y", num(st.sharpe1y)],
-    ["Beta (2Y vs bench)", num(st.betaCalc)], ["P/E", num(i.trailingPE, 1)], ["Fwd P/E", num(i.forwardPE, 1) + (i.forwardNote ? ` ${infoIcon(i.forwardNote)}` : "")], ["P/B", num(i.priceToBook, 1)],
-    ["EV/EBITDA", num(i.enterpriseToEbitda, 1)], ["ROE", pct(i.returnOnEquity, 1, false)],
-    ["Op. margin", pct(i.operatingMargins, 1, false)], ["Net margin", pct(i.profitMargins, 1, false)], ["Debt/Equity", isNum(i.debtToEquity) ? num(i.debtToEquity) + "x" : "—"],
-    ["Rev. growth, last quarter", cpct(i.revenueGrowth)], ["EPS growth, last quarter", cpct(i.earningsGrowth)], ["Div. yield", `${pct(i.dividendYield, 2, false)}${i.dividendNote ? infoIcon(i.dividendNote) : ""}`],
-    ["Payout ratio", pct(i.payoutRatio, 0, false)], ["Analyst target", money(i.targetMeanPrice, cur)], ["Consensus", esc((i.recommendationKey || "—").replace("_", " "))],
+    [term("Market cap"), bigMoney(i.marketCap, MAIN_UNIT[i.currency] || i.currency)], ["52w high", priceOf(st.high52, i)], ["52w low", priceOf(st.low52, i)], [term("RSI (14)", "RSI"), num(st.rsi, 0)],
+    ["1M", cpct(st.ret1m)], ["3M", cpct(st.ret3m)], [term("YTD"), cpct(st.ytd)], ["1Y", cpct(st.ret1y)], [term("5Y CAGR", "CAGR"), cpct(st.ret5yCagr)],
+    [term("Volatility 1Y", "Volatility"), pct(st.vol1y, 1, false)], [term("Max drop 1Y", "Drawdown"), cpct(st.maxDD1y)], [term("Sharpe 1Y", "Sharpe"), num(st.sharpe1y)],
+    [term("Beta (2Y vs bench)", "Beta"), num(st.betaCalc)], [term("P/E"), num(i.trailingPE, 1)], [term("Fwd P/E"), num(i.forwardPE, 1) + (i.forwardNote ? ` ${infoIcon(i.forwardNote)}` : "")], [term("P/B"), num(i.priceToBook, 1)],
+    [term("EV/EBITDA"), num(i.enterpriseToEbitda, 1)], [term("ROE"), pct(i.returnOnEquity, 1, false)],
+    [term("Op. margin"), pct(i.operatingMargins, 1, false)], [term("Net margin"), pct(i.profitMargins, 1, false)], [term("Debt/Equity"), isNum(i.debtToEquity) ? num(i.debtToEquity) + "x" : "—"],
+    [term("Rev. growth, last quarter", "Rev. growth"), cpct(i.revenueGrowth)], [term("EPS growth, last quarter", "EPS growth"), cpct(i.earningsGrowth)], [term("Div. yield"), `${pct(i.dividendYield, 2, false)}${i.dividendNote ? infoIcon(i.dividendNote) : ""}`],
+    [term("Payout ratio"), pct(i.payoutRatio, 0, false)], [term("Analyst target"), money(i.targetMeanPrice, cur)], [term("Consensus"), esc((i.recommendationKey || "—").replace("_", " "))],
   ];
   const shown = i.assetClass === "Stocks" ? rows : rows.filter(([, v]) => String(v).replace(/<[^>]+>/g, "") !== "—"); // funds have no fundamentals
   // The dates come after the figures, on a line of their own: they're events, not statistics
@@ -1957,7 +1992,7 @@ async function loadPortfolio() {
   // The swings of today's holdings; the returns measured other ways are explained together, each for what it answers
   const since = r.since ? new Date(r.since).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
   $("#pfRisk").innerHTML = [
-    ["Volatility", pct(r.volatility, 1, false)], ["Max drawdown", cpct(r.maxDrawdown)], ["Sharpe", num(r.sharpe)], ["Sortino", num(r.sortino)], ["Beta", num(r.beta)]]
+    [term("Volatility"), pct(r.volatility, 1, false)], [term("Max drop", "Drawdown"), cpct(r.maxDrawdown)], [term("Sharpe"), num(r.sharpe)], [term("Sortino"), num(r.sortino)], [term("Beta"), num(r.beta)]]
     .map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join("");
   $("#pfHow").innerHTML = `<details class="how-returns" open><summary class="sm">How returns are measured</summary><ul class="caveats sm">
       <li><b>Your return</b> (Overview): ${isNum(p.xirr) ? `${cpct(p.xirr)} a year` : isNum(p.returnSoFar) ? `${cpct(p.returnSoFar)} so far` : "not yet"}, money-weighted: it counts when each amount went in, so it's the return on <i>your</i> money.</li>
@@ -2160,8 +2195,8 @@ $("#btnBt").onclick = async () => {
       { label: d.label, data: d.equity, borderColor: C("--accent"), borderWidth: 2, pointRadius: 0 },
       { label: "All at once", data: d.buyHold, borderColor: C("--muted"), borderWidth: 1.5, borderDash: [4, 3], pointRadius: 0 }] },
       options: { interaction: { mode: "index", intersect: false }, scales: { x: { ticks: { maxTicksLimit: 10 } } } } });
-    const m = [["Total return", "totalReturn", (v) => cpct(v)], ["CAGR", "cagr", (v) => cpct(v)], ["Volatility", "volatility", (v) => pct(v, 1, false)],
-      ["Sharpe", "sharpe", (v) => num(v)], ["Max drawdown", "maxDrawdown", (v) => cpct(v)], ["Purchases", "trades", (v) => num(v, 0)]];
+    const m = [["Total return", "totalReturn", (v) => cpct(v)], [term("Per year", "CAGR"), "cagr", (v) => cpct(v)], [term("Volatility"), "volatility", (v) => pct(v, 1, false)],
+      [term("Sharpe"), "sharpe", (v) => num(v)], [term("Max drop", "Drawdown"), "maxDrawdown", (v) => cpct(v)], ["Purchases", "trades", (v) => num(v, 0)]];
     $("#btTable").innerHTML = `<table><tr><th>Metric</th><th class="num">${esc(d.label)}</th><th class="num">All at once</th></tr>${m.map(([l, k, f]) => `<tr><td>${l}</td><td class="num">${f(d.strategy[k])}</td><td class="num">${f(d.benchmark[k])}</td></tr>`).join("")}</table>`;
     $("#btCaveats").innerHTML = d.caveats.map((c) => `<li>${esc(c)}</li>`).join("");
   } catch (e) { toast(e.message); } finally { b.disabled = false; }
@@ -2825,21 +2860,23 @@ async function loadScoreCheck() {
   const rows = Object.entries(d.factors);
   const same = (f) => [f.local, f.lag120].filter(Boolean).every((x) => x.verdict === f.verdict);
   const pill = (v) => `<span class="pill ${SC_TONE[v] || ""}">${esc(v)}</span>`;
-  $("#scTable").innerHTML = `<table><tr><th>Score</th><th>Everywhere</th><th class="num">Rank IC, ${h} m</th><th class="num">p</th><th class="num">Months right</th>
-      <th class="num">Top third vs bottom</th><th>${esc(dec)}</th><th>${esc(con)}</th><th class="num">IC 1 m / 12 m</th><th>Checks</th></tr>
+  $("#scTable").innerHTML = `<table class="sc-fit"><tr><th>Score</th><th>Everywhere ${infoIcon("The verdict with every region together.")}</th><th class="num">${term(`Rank IC, ${h} m`, "Rank IC")}</th><th class="num">${term("p")}</th><th class="num">${term("Months right")}</th>
+      <th class="num">${term("Top third vs bottom")}</th><th>${esc(dec)} ${infoIcon("Where each change was decided: the verdict on these regions alone.")}</th><th>${esc(con)} ${infoIcon("Where each change had to be confirmed: the verdict on these regions alone.")}</th></tr>
     ${rows.map(([k, f]) => { const s = f.horizons[h];
       return `<tr><td>${esc(f.label)}</td><td>${pill(f.verdict)}</td><td class="num">${icOf(s.meanIC)}</td><td class="num">${pOf(s.p)}</td>
         <td class="num">${isNum(s.positive) ? pct(s.positive, 0, false) : "—"}${s.n ? ` <span class="muted sm">of ${s.n}</span>` : ""}</td>
         <td class="num">${isNum(s.spread) ? (k === "risk" ? `${pct(s.spread, 1, false)} calmer` : cpct(s.spread)) : "—"}</td>
-        <td>${pill(f.decide.verdict)} <span class="muted sm">${icOf(f.decide.meanIC)}</span></td><td>${pill(f.confirm.verdict)} <span class="muted sm">${icOf(f.confirm.meanIC)}</span></td>
-        <td class="num">${icOf(f.horizons["1"].meanIC)} / ${icOf(f.horizons["12"].meanIC)}</td>
-        <td class="muted sm">${same(f) ? "same in local currency" + (f.lag120 ? " and at 120 days" : "") : `local currency: ${esc(f.local.verdict)}${f.lag120 ? `; 120 days: ${esc(f.lag120.verdict)}` : ""}`}; first half / second half t ${tStat(f.discovery.t)} / ${tStat(f.holdout.t)}</td></tr>`; }).join("")}</table>
+        <td>${pill(f.decide.verdict)} <span class="muted sm">${icOf(f.decide.meanIC)}</span></td><td>${pill(f.confirm.verdict)} <span class="muted sm">${icOf(f.confirm.meanIC)}</span></td></tr>`; }).join("")}</table>
     <p class="muted sm">${d.withStatements} of ${d.stocks} stocks had published statements for the latest month (${d.withValue} with a value score: share counts that don't fit a listing are left out).
       Loaded: ${Object.entries(d.counts || {}).map(([r, c]) => `${esc(r)} ${c.loaded} of ${c.listed}${c.short ? ` (${c.short} under a year old)` : ""}${c.failed ? `, ${c.failed} failed` : ""}${c.skipped ? `, ${c.skipped} skipped` : ""}`).join("; ")}.</p>`;
+  // Other horizons and the robustness checks, in their own fold: as two more columns the table ran off the card
+  $("#scChecks").innerHTML = `<table class="sc-fit"><tr><th>Score</th><th class="num">${term("IC 1 m / 12 m")}</th><th>${term("Checks")}</th></tr>
+    ${rows.map(([, f]) => `<tr><td>${esc(f.label)}</td><td class="num">${icOf(f.horizons["1"].meanIC)} / ${icOf(f.horizons["12"].meanIC)}</td>
+      <td class="muted sm">${same(f) ? "same in local currency" + (f.lag120 ? " and at 120 days" : "") : `local currency: ${esc(f.local.verdict)}${f.lag120 ? `; 120 days: ${esc(f.lag120.verdict)}` : ""}`}; first half / second half t ${tStat(f.discovery.t)} / ${tStat(f.holdout.t)}</td></tr>`).join("")}</table>`;
   const regs = Object.keys(rows[0][1].regions);
-  $("#scRegions").innerHTML = `<table><tr><th>Score</th>${regs.map((r) => `<th>${esc(r)}</th>`).join("")}</tr>
+  $("#scRegions").innerHTML = `<table class="sc-fit"><tr><th>Score</th>${regs.map((r) => `<th>${esc(r)}</th>`).join("")}</tr>
     ${rows.map(([, f]) => `<tr><td>${esc(f.label)}</td>${regs.map((r) => `<td>${pill(f.regions[r].verdict)} <span class="muted sm">${icOf(f.regions[r].meanIC)}</span></td>`).join("")}</tr>`).join("")}</table>`;
-  const candTable = (cands) => `<table><tr><th>Change</th><th>Compared with</th><th class="num">Its own IC, everywhere</th><th class="num">Gain, ${esc(dec)}</th><th class="num">p</th>
+  const candTable = (cands) => `<table class="sc-fit"><tr><th>Change</th><th>Compared with</th><th class="num">Its own IC, everywhere</th><th class="num">Gain, ${esc(dec)}</th><th class="num">p</th>
       <th>On its own, ${esc(con)}</th><th class="num">Gain there</th><th class="num">p</th><th>Result</th></tr>
     ${cands.map((c) => `<tr><td>${esc(c.label)}</td><td>${esc(c.against)}</td><td class="num">${icOf(c.own.meanIC)}</td>
       <td class="num">${icOf(c.decide.meanDiff)}</td><td class="num">${pOf(c.decide.p)}</td><td>${pill(c.ownConfirm.verdict)}</td>
@@ -2929,10 +2966,10 @@ $("#pmRunPast").onclick = async () => {
       { label: "The mix (growth of 100)", data: d.growth, borderColor: C("--accent"), borderWidth: 2, pointRadius: 0 },
       ...(bm ? [{ label: `${bm.ticker} held throughout`, data: bm.growth, borderColor: C("--muted"), borderWidth: 1.5, borderDash: [4, 3], pointRadius: 0 }] : [])] },
       options: { interaction: { mode: "index", intersect: false }, scales: { x: { ticks: { maxTicksLimit: 10 } } } } });
-    const rows = [["Yearly return", "cagr", (v) => cpct(v)], ["Total return", "totalReturn", (v) => cpct(v)], ["Volatility", "volatility", (v) => pct(v, 1, false)],
-      ["Worst fall", "maxDrawdown", (v) => cpct(v)], ["Sharpe", "sharpe", (v) => num(v)], ["Best full year", "bestYear", (v) => v ? `${cpct(v.return)} <span class="muted">${v.year}</span>` : "—"],
+    const rows = [[term("Yearly return", "CAGR"), "cagr", (v) => cpct(v)], ["Total return", "totalReturn", (v) => cpct(v)], [term("Volatility"), "volatility", (v) => pct(v, 1, false)],
+      [term("Worst fall", "Drawdown"), "maxDrawdown", (v) => cpct(v)], [term("Sharpe"), "sharpe", (v) => num(v)], ["Best full year", "bestYear", (v) => v ? `${cpct(v.return)} <span class="muted">${v.year}</span>` : "—"],
       ["Worst full year", "worstYear", (v) => v ? `${cpct(v.return)} <span class="muted">${v.year}</span>` : "—"],
-      ...(adding ? [["Return on the money added", "moneyWeightedReturn", (v) => cpct(v)]] : [])];
+      ...(adding ? [[term("Return on the money added", "Money-weighted"), "moneyWeightedReturn", (v) => cpct(v)]] : [])];
     $("#pmPastTable").innerHTML = `<table><tr><th>Measure</th><th class="num">The mix</th>${bm ? `<th class="num">${esc(bm.ticker)}</th>` : ""}</tr>
       ${rows.map(([l, k, f]) => `<tr><td>${l}</td><td class="num">${f(p[k])}</td>${bm ? `<td class="num">${f(bm[k])}</td>` : ""}</tr>`).join("")}
       <tr><td>Rebalanced</td><td class="num">${Object.keys(d.weights).length > 1 ? `${esc(d.rebalance)} (${p.rebalances} times)` : "not needed: one asset"}</td>${bm ? `<td class="num">never</td>` : ""}</tr></table>`;
