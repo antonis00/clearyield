@@ -1,0 +1,6 @@
+# Each app adds its own site file to sites/ (deploy.sh does it). The domains come from .env beside this file.
+{
+	email {$ACME_EMAIL}
+}
+
+import sites/*.caddy

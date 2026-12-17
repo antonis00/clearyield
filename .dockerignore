@@ -1,0 +1,14 @@
+.git
+.github
+.venv
+.env
+.env.*
+data
+docs
+tests
+hosting
+node_modules
+**/__pycache__
+**/*.pyc
+CLAUDE.md
+CLAUDE.local.md

@@ -1,0 +1,4 @@
+# Files run on Linux servers keep Linux line endings, also in a Windows checkout
+hosting/** text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf

@@ -1,0 +1,33 @@
+# The one public entrance of the server: Caddy on ports 80 and 443, with automatic HTTPS certificates.
+# Shared by every app on the server (Verilo and ClearYield ship the same copy). deploy.sh copies this folder to
+# ~/proxy (PROXY_DIR) the first time and adds the app's site file to sites/; the apps join the "web" network.
+name: proxy
+
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    env_file: .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./sites:/etc/caddy/sites:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [web]
+    mem_limit: 256m
+
+networks:
+  web:
+    external: true
+    name: web
+
+volumes:
+  caddy-data:
+  caddy-config:

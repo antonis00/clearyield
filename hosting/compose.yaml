@@ -1,0 +1,31 @@
+# ClearYield on a Linux server, behind the shared Caddy proxy (hosting/proxy). See hosting/HOSTING.md.
+#   ./hosting/deploy.sh      builds, starts and checks it; run it again to update
+name: clearyield
+
+services:
+  clearyield:
+    build: ..
+    image: clearyield:latest
+    # Runs as the server account that deploys it (deploy.sh sets these), so data/ stays yours to copy and restore
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    environment:
+      # Same layout as on Windows: the database, its cache, backups, logos and the password in data/
+      CLEARYIELD_DB: /app/data/clearyield.db
+      HOME: /tmp
+    volumes:
+      # Your settings (AI keys, SMTP, CLEARYIELD_HOST); the app reads it on every call, like on Windows
+      - ../.env:/app/.env:ro
+      - ../data:/app/data
+    networks:
+      web:
+        aliases: [clearyield]
+    # Nothing is published on the server's own ports: only the proxy reaches it
+
+networks:
+  web:
+    external: true
+    name: web

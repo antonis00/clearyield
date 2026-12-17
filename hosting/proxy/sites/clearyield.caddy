@@ -1,0 +1,5 @@
+# ClearYield. CLEARYIELD_DOMAIN is in the proxy's .env, and must equal CLEARYIELD_HOST in ClearYield's .env.
+{$CLEARYIELD_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy clearyield:8001
+}
